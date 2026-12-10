@@ -44,7 +44,7 @@ python scripts/run_semantic_rails_contract_matrix.py \
 
 ## Installing Before the First Release
 
-`v0.2.0` is not tagged yet, so `revision: "v0.2.0"` fails with "couldn't find
+`v0.3.0` is not tagged yet, so `revision: "v0.3.0"` fails with "couldn't find
 remote ref". Until it is published, install from `main`:
 
 - `dbt deps` warns that the package is pinned to a branch. Commit the
@@ -53,7 +53,7 @@ remote ref". Until it is published, install from `main`:
 - To pin in `packages.yml` instead, set `revision` to a full 40-character
   commit SHA from `main`.
 
-When the `v0.2.0` tag and GitHub Release exist, pin `revision: "v0.2.0"`.
+When the `v0.3.0` tag and GitHub Release exist, pin `revision: "v0.3.0"`.
 `compatibility.json` records whether the package version is released in
 `package.release_state`.
 
@@ -64,22 +64,25 @@ dbt Core release and the newest compatible 1.x release with DuckDB. The
 dbt-native macro/runtime surface supports Python 3.10+. The optional exporter
 uses the engine's public producer API and therefore requires Python 3.11+.
 
-Required pull-request checks include a Python 3.10/dbt 1.11.2 runtime-only lane,
-a Python 3.11 minimum-engine lane, and a latest compatible lane. While
-`compatibility.json` declares the engine `release_state` as `candidate`, both
-engine-backed lanes build and test only the exact approved
-`engine_candidate_sha`. After that commit is tagged and published, maintainers
-change the state to `released`; the same lanes then require
-`semantic-rails==0.3.0` and `semantic-rails>=0.3,<0.4` from PyPI, with no source
-fallback. A weekly advisory job tests engine `main` without making a moving
-branch part of the release contract. Release order is engine first, then this
-adapter.
+The exporter supports two engine lines side by side: Semantic Rails 0.3.x and
+0.4.x (`semantic-rails>=0.3,<0.5`). The contract it writes is format 1 on both.
+
+Required pull-request checks include a Python 3.10/dbt 1.11.2 runtime-only lane
+and, for each engine line, a minimum-dbt lane (Python 3.11, dbt 1.11.2) and a
+latest-dbt lane (Python 3.12). Each engine lane installs the exact
+release-test version `compatibility.json` pins for its line, today
+`semantic-rails==0.3.8` and `semantic-rails==0.4.1` from PyPI, with no source
+fallback. While a line's `release_state` is `candidate`, its lanes build and
+test only that line's exact approved `engine_candidate_sha`; maintainers change
+it to `released` once that commit is tagged and published. A weekly advisory
+job tests engine `main` without making a moving branch part of the release
+contract. Release order is engine first, then this adapter.
 
 [`compatibility.json`](compatibility.json) is the machine-readable release
-contract. It records supported engine/dbt ranges, exact release-test versions,
-contract ownership, the engine lifecycle state, the engine tag, and the
-approved engine source commit. The adapter release remains blocked until the
-state is `released` and the public engine tag resolves to that commit.
+contract. It records the supported dbt range and, per engine line, the engine
+range, exact release-test version, lifecycle state, tag and approved source
+commit, plus contract ownership. The adapter release remains blocked until every
+line is `released` and each public engine tag resolves to its commit.
 
 1. Install the package in your dbt project:
 
@@ -102,9 +105,9 @@ state is `released` and the public engine tag resolves to that commit.
      --output semantic_rails_contract.yml
    ```
 
-   Export requires Python 3.11+ and `semantic-rails>=0.3,<0.4`. That dependency
-   is used only by this authoring helper; dbt parse and runtime remain
-   engine-independent.
+   Export requires Python 3.11+ and `semantic-rails>=0.3,<0.5` (engine 0.3.x
+   or 0.4.x). That dependency is used only by this authoring helper; dbt parse
+   and runtime remain engine-independent.
 
 3. Commit the generated file, then either check it with the runner (no copy in
    `dbt_project.yml` needed; see
@@ -246,6 +249,27 @@ The exporter supports:
   `--dbt-database`, `--dbt-identifier`, and `--dbt-relation-name`
 - model-only governance export with `--dbt-version`, `--latest-version`,
   `--access`, `--contract-enforced`, and `--require-model-version`
+- `--physical-types false` to export from the package files alone
+
+### Engine 0.3 and 0.4
+
+Engine 0.4 reads a new package format; a 0.3 package does not load on it. Export
+each package with the engine line it is written for. The contract is format 1
+either way, and the dbt macros check both. What differs:
+
+- In a 0.4 package a model's id is its file's name, and its `table:` names the
+  relation (`models/orders.yml` with `table: fct_orders`). The exporter binds a
+  model to the dbt model named after its id, so pass
+  `--model-map orders=fct_orders` (or a prefix or suffix) when they differ.
+- A 0.4 `relation` is schema-qualified, `required_by` entries read
+  `measure:revenue` or `key:customer`, and a column may have an empty
+  `required_by`. A 0.4 column carries `data_type` only when warehouse types are
+  read.
+- Engine 0.3.2 and later read column types from the package's local DuckDB
+  file by default. Engine 0.4 then drops each column that table lacks; the exporter
+  keeps those columns, so the gate still fails on them. Pass
+  `--physical-types false` for an export that depends on the package files
+  alone, such as a committed contract that CI compares with a fresh export.
 
 ## Mesh-Inspired Checks
 
@@ -436,7 +460,9 @@ The package repository contains a self-contained dbt integration project:
 ```
 
 That script installs this package with `dbt deps`, parses a fixture project,
-exports a Semantic Rails fixture through the engine-owned producer API, validates
+exports the installed engine line's Semantic Rails fixture
+(`integration_tests/engine_0_3/` or `integration_tests/engine_0_4/`) through the
+engine-owned producer API, validates
 the dbt binding schema and golden composed fixture, builds a versioned dbt model,
 source, seed, and snapshot fixture, verifies `ValidationReportV1`, exercises
 legacy dual-read, runs a two-project connector matrix, and verifies targeted

@@ -1,13 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
-- The export helper and the engine-backed CI lanes require
-  `semantic-rails>=0.3,<0.4` (engine 0.3.0).
+Not tagged yet. The contract stays format 1, binding version 1, and the dbt
+macros read the same payloads as before.
+
+- Supports Semantic Rails engine 0.3.x and 0.4.x side by side. The export helper
+  needs `semantic-rails>=0.3,<0.5`; dbt runtime still needs no engine.
+- `compatibility.json` is manifest version 2: `engine.lines` declares each
+  supported line's range, exact release-test version (0.3.8 and 0.4.1), tag,
+  approved commit and `release_state`. CI tests every line at its exact pin
+  from PyPI, with minimum and latest dbt, and the release workflow tests the
+  source archive against each line's wheel. Release provenance is version 2 and
+  lists one engine wheel per line.
+- Engine fixtures live per line in `integration_tests/engine_0_3/` and
+  `integration_tests/engine_0_4/` (0.4 loads no 0.3 package), and the
+  integration script picks the installed engine's line. Set
+  `SEMANTIC_RAILS_ENGINE_SPEC` to run it against one line with `uv`.
+- When engine 0.4 reads warehouse types, it drops each column the table lacks.
+  The exporter keeps those columns, typed where the warehouse has them, so the
+  gate still fails on a missing column. Engine 0.3 exports are unchanged.
+- `--physical-types false` exports from the package files alone, so a committed
+  contract can be compared with a fresh export with or without a warehouse.
+- Tests cover the 0.4 contract shape in the macros: schema-qualified relations,
+  untyped columns and an empty `required_by`.
+- `ValidationReportV1` reports validator version 0.3.0.
 - CI checks the engine's metric portability corpus against the native dbt
   validation binding.
 - The metric portability lane exports an authored package
-  (`integration_tests/portable_customers`) checked against the engine corpus's
+  (now `integration_tests/engine_0_3/portable_customers`) checked against the engine corpus's
   package identity and metric IDs, instead of translating the corpus with the
   MetricFlow importer that engine 0.3.2 removes. The export fixture uses the
   package shapes engine 0.3.2 requires (list entity keys, one model per
@@ -20,12 +41,14 @@
   parses the package without warnings.
 - `run_semantic_rails_contract_matrix.py --contract-file` checks one dbt project
   against a committed contract file.
-- The README installs from `main` until `v0.2.0` is tagged.
+- The README installs from `main` until `v0.3.0` is tagged.
   `compatibility.json` records `package.release_state`, and
   `verify_release_metadata.py` rejects a documented install revision that is
   not yet published.
 
 ## 0.2.0
+
+Never tagged; its changes first ship in 0.3.0.
 
 - Adds strict composed contract format v1 and dbt binding v1 validation.
 - Joins engine-owned semantic requirements to dbt bindings by package and

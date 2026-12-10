@@ -3,7 +3,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_DIR="${ROOT_DIR}/integration_tests/basic"
-EXPORT_FIXTURE="${ROOT_DIR}/integration_tests/semantic_rails_fixture"
 EXPORT_OUTPUT="${ROOT_DIR}/integration_tests/basic/target/exported_contract.yml"
 SOURCE_EXPORT_OUTPUT="${ROOT_DIR}/integration_tests/basic/target/exported_source_contract.yml"
 MATRIX_CONFIG="${ROOT_DIR}/integration_tests/multi_project/matrix.yml"
@@ -31,10 +30,13 @@ if [[ -n "${PYTHON_BIN:-}" ]]; then
   PYTHON=("${PYTHON_BIN}")
 elif [[ -n "${SEMANTIC_RAILS_SOURCE:-}" ]] && command -v uv >/dev/null 2>&1; then
   PYTHON=(uv run --with-editable "${SEMANTIC_RAILS_SOURCE}" --with "PyYAML>=6.0" --with "jsonschema>=4.23" python)
+elif [[ -n "${SEMANTIC_RAILS_ENGINE_SPEC:-}" ]] && command -v uv >/dev/null 2>&1; then
+  # One engine line at a time, for example SEMANTIC_RAILS_ENGINE_SPEC=semantic-rails==0.3.8.
+  PYTHON=(uv run --with "${SEMANTIC_RAILS_ENGINE_SPEC}" --with "PyYAML>=6.0" --with "jsonschema>=4.23" python)
 elif python -c "from semantic_rails.contracts import export_semantic_contract" >/dev/null 2>&1; then
   PYTHON=(python)
 elif command -v uv >/dev/null 2>&1; then
-  PYTHON=(uv run --with "semantic-rails>=0.3,<0.4" --with "PyYAML>=6.0" --with "jsonschema>=4.23" python)
+  PYTHON=(uv run --with "semantic-rails>=0.3,<0.5" --with "PyYAML>=6.0" --with "jsonschema>=4.23" python)
 else
   PYTHON=(python)
 fi
@@ -106,6 +108,16 @@ elif mode == "binding_boolean_string":
     payload["binding"]["packages"][0]["resources"][0]["contract_enforced"] = "true"
 elif mode == "missing_policy":
     del payload["binding"]["packages"][0]["policy"]
+elif mode in {"engine_0_4_shape", "engine_0_4_missing"}:
+    # Engine 0.4 qualifies relations, leaves untyped columns without data_type,
+    # and may list a column no definition names (required_by: []).
+    resource = payload["semantic"]["packages"][0]["resources"][0]
+    resource["relation"] = "main." + resource["relation"]
+    for column in resource["columns"]:
+        column.pop("data_type")
+    resource["columns"][1]["required_by"] = []
+    if mode == "engine_0_4_missing":
+        resource["columns"].append({"name": "missing_engine_0_4_column", "required_by": []})
 elif mode != "valid":
     raise SystemExit(f"unknown contract mutation {mode}")
 print(json.dumps({"contract": payload}, sort_keys=True))
@@ -133,7 +145,16 @@ PY
 cd "${PROJECT_DIR}"
 
 if [[ "${SKIP_EXPORT_TESTS:-false}" != "true" ]]; then
-run_success "engine metric portability corpus" "${PYTHON[@]}" "${ROOT_DIR}/scripts/check_metric_portability.py" "${PORTABILITY_OUTPUT}"
+# Engine 0.4 reads none of engine 0.3's package files, so each line has its own fixtures.
+ENGINE_LINE="$("${PYTHON[@]}" -c 'from importlib.metadata import version; print(".".join(version("semantic-rails").split(".")[:2]))')"
+ENGINE_FIXTURES="${ROOT_DIR}/integration_tests/engine_${ENGINE_LINE/./_}"
+if [[ ! -d "${ENGINE_FIXTURES}" ]]; then
+  echo "semantic-rails ${ENGINE_LINE} is not an engine line this package tests; see compatibility.json." >&2
+  exit 1
+fi
+echo "==> engine line ${ENGINE_LINE}: ${ENGINE_FIXTURES}"
+EXPORT_FIXTURE="${ENGINE_FIXTURES}/semantic_rails_fixture"
+run_success "engine metric portability corpus" "${PYTHON[@]}" "${ROOT_DIR}/scripts/check_metric_portability.py" "${PORTABILITY_OUTPUT}" "${ENGINE_FIXTURES}/portable_customers"
 run_success "export Semantic Rails fixture" "${PYTHON[@]}" "${ROOT_DIR}/scripts/export_semantic_rails_contract.py" "${EXPORT_FIXTURE}" --dbt-package semantic_rails_contracts_integration_tests --dbt-version 1 --access public --contract-enforced true --require-model-version true --output "${EXPORT_OUTPUT}"
 grep -q "contract_format_version: 1" "${EXPORT_OUTPUT}"
 grep -q "kind: dbt" "${EXPORT_OUTPUT}"
@@ -211,7 +232,66 @@ assert binding_resource["semantic_model_id"] == "customers"
 assert "columns" not in binding_resource
 assert not hasattr(module, "package_hash")
 assert not hasattr(module, "load_package_documents")
+
+# An engine that reads warehouse types (0.3.2 and later) is asked twice, so a
+# column the warehouse lacks stays in the contract with the others typed.
+typed_calls = []
+def typed_exporter(path, *, physical_types=True):
+    typed_calls.append(physical_types)
+    payload = fake_exporter(path)
+    resource = payload["semantic"]["packages"][0]["resources"][0]
+    resource["columns"].append({"name": "customer_name", "required_by": ["attribute.customer_name"]})
+    if physical_types:
+        resource["columns"] = [{"name": "customer_id", "data_type": "integer", "required_by": ["entity.customer"]}]
+    return payload
+
+payload = module.build_contract(args, exporter=typed_exporter)
+assert typed_calls == [False, True], typed_calls
+assert payload["semantic"]["packages"][0]["resources"][0]["columns"] == [
+    {"name": "customer_id", "data_type": "integer", "required_by": ["entity.customer"]},
+    {"name": "customer_name", "required_by": ["attribute.customer_name"]},
+]
+typed_calls.clear()
+untyped_args = module.parser().parse_args(["${EXPORT_FIXTURE}", "--physical-types", "false"])
+payload = module.build_contract(untyped_args, exporter=typed_exporter)
+assert typed_calls == [False], typed_calls
+assert all("data_type" not in column for column in payload["semantic"]["packages"][0]["resources"][0]["columns"])
 PY
+if [[ "${ENGINE_LINE}" == "0.4" ]]; then
+run_success "engine 0.4 warehouse types never drop a contract column" "${PYTHON[@]}" - "${ROOT_DIR}" "${EXPORT_FIXTURE}" <<'PY'
+import importlib.util
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import duckdb
+from semantic_rails.contracts import export_semantic_contract
+
+spec = importlib.util.spec_from_file_location("exporter", Path(sys.argv[1]) / "scripts/export_semantic_rails_contract.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+fixture = sys.argv[2]
+
+
+def customers(payload):
+    rows = {r["semantic_model_id"]: r for p in payload["semantic"]["packages"] for r in p["resources"]}
+    return rows["customers"]["columns"]
+
+
+with tempfile.TemporaryDirectory() as folder:
+    database = Path(folder) / "fixture.duckdb"
+    with duckdb.connect(str(database)) as connection:
+        connection.execute("CREATE TABLE customers (customer_id INTEGER)")
+    os.environ["SEMANTIC_RAILS_FIXTURE_DUCKDB"] = str(database)
+    # The engine alone drops customer_name, which this warehouse lacks.
+    assert [c["name"] for c in customers(export_semantic_contract(fixture))] == ["customer_id"]
+    typed = customers(module.build_contract(module.parser().parse_args([fixture])))
+    assert [(c["name"], c.get("data_type")) for c in typed] == [("customer_id", "integer"), ("customer_name", None)]
+    untyped = customers(module.build_contract(module.parser().parse_args([fixture, "--physical-types", "false"])))
+    assert [(c["name"], c.get("data_type")) for c in untyped] == [("customer_id", None), ("customer_name", None)]
+PY
+fi
 run_success "validate canonical and dbt-owned schema artifacts" "${PYTHON[@]}" - <<PY
 import json
 from pathlib import Path
@@ -340,6 +420,8 @@ run_failure "single project contract file drift" "DBT_COLUMN_MISSING" "${PYTHON[
 if [[ "${SKIP_EXPORT_TESTS:-false}" != "true" ]]; then
   run_success "native dbt checks engine metric corpus" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(cat "${PORTABILITY_OUTPUT%.yml}.json")"
 fi
+run_success "engine 0.4 contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_shape)"
+run_failure "engine 0.4 contract shape drift" "DBT_COLUMN_MISSING" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_missing)"
 run_success "single-package mapping-model contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, models: {customers: {dbt_model: customers, dbt_package: semantic_rails_contracts_integration_tests, dbt_version: 1, latest_version: 1, access: public, contract_enforced: true, columns: [{name: customer_id}]}}}}"
 run_success "single-package resources-only source contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: raw_customer_source, dbt_resource_type: source, dbt_source_name: app, dbt_source_table: raw_customers, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: customer_id}]}]}}"
 run_success "single-package resources-only snapshot contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: customer_seed_history, dbt_resource_type: snapshot, dbt_model: contract_seed_snapshot, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: seed_id}]}]}}"

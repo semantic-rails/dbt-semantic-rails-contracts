@@ -1,0 +1,7 @@
+table: customers
+description: Minimal Semantic Rails fixture for dbt package export tests.
+keys:
+  customer_id: primary customer
+dimensions: [customer_name]
+measures:
+  customer_count: count()

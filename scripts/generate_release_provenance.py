@@ -42,13 +42,14 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path = ROOT / "compatibility.json"
     compatibility = json.loads(manifest_path.read_text(encoding="utf-8"))
     adapter_version = str(compatibility["package"]["version"])
-    engine_version = str(compatibility["engine"]["version"])
+    engine_lines = compatibility["engine"]["lines"]
     dbt_version = str(compatibility["dbt"]["release_test_version"])
     dbt_adapter_name = str(compatibility["dbt_adapter"]["name"])
     dbt_adapter_version = str(compatibility["dbt_adapter"]["release_test_version"])
 
-    if version("semantic-rails") != engine_version:
-        raise SystemExit("Installed engine does not match compatibility.json.")
+    tested_engines = {str(row["release_test_version"]) for row in engine_lines}
+    if version("semantic-rails") not in tested_engines:
+        raise SystemExit("Installed engine is not a compatibility.json release-test version.")
     if version("dbt-core") != dbt_version:
         raise SystemExit("Installed dbt-core does not match compatibility.json release_test_version.")
     if version(dbt_adapter_name) != dbt_adapter_version:
@@ -58,9 +59,21 @@ def main(argv: list[str] | None = None) -> int:
     if not args.source_archive.is_file():
         raise SystemExit(f"Release source archive does not exist: {args.source_archive}")
 
-    engine_wheels = sorted(args.engine_wheel_dir.glob("semantic_rails-*.whl"))
-    if len(engine_wheels) != 1:
-        raise SystemExit("Expected one exact semantic-rails engine wheel.")
+    engine_candidates = []
+    for row in engine_lines:
+        wheels = sorted(args.engine_wheel_dir.glob(f"semantic_rails-{row['release_test_version']}-*.whl"))
+        if len(wheels) != 1:
+            raise SystemExit(f"Expected one exact semantic-rails {row['release_test_version']} wheel.")
+        engine_candidates.append(
+            {
+                "distribution": compatibility["engine"]["name"],
+                "line": row["line"],
+                "version": row["release_test_version"],
+                "tag": row["tag"],
+                "source_commit": row["engine_candidate_sha"],
+                "wheel": artifact(wheels[0]),
+            }
+        )
 
     schemas = []
     for path in sorted((ROOT / "schemas").glob("*.json")):
@@ -69,25 +82,19 @@ def main(argv: list[str] | None = None) -> int:
 
     source_artifact = artifact(args.source_archive)
     provenance = {
-        "provenance_format_version": 1,
+        "provenance_format_version": 2,
         "release": {
             "package": compatibility["package"]["name"],
             "version": adapter_version,
             "tag": args.tag,
             "source_commit": args.git_sha,
         },
-        "engine_candidate": {
-            "distribution": compatibility["engine"]["name"],
-            "version": engine_version,
-            "tag": compatibility["engine"]["tag"],
-            "source_commit": compatibility["engine"]["engine_candidate_sha"],
-            "wheel": artifact(engine_wheels[0]),
-        },
+        "engine_candidates": engine_candidates,
         "resolved_test_environment": {
             "python": platform.python_version(),
             "dbt-core": version("dbt-core"),
             dbt_adapter_name: version(dbt_adapter_name),
-            "semantic-rails": version("semantic-rails"),
+            "semantic-rails": sorted(tested_engines),
         },
         "artifacts": [source_artifact],
         "schemas": schemas,
