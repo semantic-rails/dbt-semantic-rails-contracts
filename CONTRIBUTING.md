@@ -20,7 +20,16 @@ python -m pip install -r requirements-dev.txt
 ```
 
 If `uv` is installed, the script can provision its own temporary dbt/PyYAML
-environment.
+environment. Run it once per engine line:
+
+```shell
+SEMANTIC_RAILS_ENGINE_SPEC=semantic-rails==0.3.8 ./scripts/run_integration_tests.sh
+SEMANTIC_RAILS_ENGINE_SPEC=semantic-rails==0.4.1 ./scripts/run_integration_tests.sh
+```
+
+Each engine line has its own fixtures under `integration_tests/engine_<line>/`,
+because engine 0.4 loads no 0.3 package. The script picks the installed
+engine's line and fails for a line with no fixtures.
 
 The macro runtime supports Python 3.10, but the engine-backed exporter follows
 the engine floor of Python 3.11. Set `SKIP_EXPORT_TESTS=true` only for the
@@ -37,7 +46,9 @@ the exporter against an exact engine artifact.
 - Add dual-read support before any producer starts emitting a new major version.
 - Do not add adapter-specific SQL to the main assertion macro.
 - Keep `compatibility.json` aligned with dbt metadata, owned schema IDs, and
-  exact release-test versions.
+  exact release-test versions. Each engine line in `engine.lines` names its
+  range, its newest tested release, that release's tag and commit, and its own
+  `release_state`; the CI matrix and the release workflow test every line.
 - Qualify an immutable engine commit, release the engine first, and require the
   engine tag to resolve to that approved commit before tagging this adapter.
 - Keep `engine.release_state` at `candidate` while CI builds the approved
@@ -45,7 +56,8 @@ the exporter against an exact engine artifact.
   available. Released mode never falls back to source.
 
 The engine-backed conformance lane (skipped only in the Python 3.10 runtime
-lane) exports the authored package in `integration_tests/portable_customers`,
+lane) exports the authored package in
+`integration_tests/engine_<line>/portable_customers`,
 requires the package identity and metric IDs that the installed engine wheel's
 metric portability corpus expects, and checks the resulting validation binding
 against the native framework graph. It binds each semantic model to the

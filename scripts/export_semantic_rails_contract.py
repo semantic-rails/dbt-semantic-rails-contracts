@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import inspect
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -15,7 +16,8 @@ except ModuleNotFoundError:
     yaml = None  # type: ignore[assignment]
 
 
-EngineExporter = Callable[[str | Path], dict[str, Any]]
+EngineExporter = Callable[..., dict[str, Any]]
+SUPPORTED_ENGINES = "semantic-rails>=0.3,<0.5"
 
 
 def engine_exporter() -> EngineExporter:
@@ -30,14 +32,63 @@ def engine_exporter() -> EngineExporter:
     except (ImportError, ModuleNotFoundError) as exc:
         raise SystemExit(
             "Semantic Rails with the public contract producer API is required for export. "
-            "Install semantic-rails>=0.3,<0.4; dbt runtime macros do not import it."
+            f"Install {SUPPORTED_ENGINES}; dbt runtime macros do not import it."
         ) from exc
     return export_semantic_contract
 
 
-def load_semantic_contract(path: Path, exporter: EngineExporter | None = None) -> dict[str, Any]:
+def _accepts_physical_types(producer: EngineExporter) -> bool:
+    try:
+        return "physical_types" in inspect.signature(producer).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _keep_every_column(untyped: Any, typed: Any) -> Any:
+    """The typed export, plus each column the warehouse lacked, in the untyped export's order.
+
+    Engine 0.4 drops a column its table lacks when it reads warehouse types. A
+    contract must keep it, so the gate fails on it instead of forgetting it.
+    Engine 0.3 never drops one, so its typed export comes back unchanged.
+    """
+    if not isinstance(untyped, dict) or not isinstance(typed, dict):
+        return typed
+    try:
+        typed_resources = {
+            (package["package_id"], resource["semantic_model_id"]): resource
+            for package in typed["semantic"]["packages"]
+            for resource in package["resources"]
+        }
+        for package in untyped["semantic"]["packages"]:
+            for resource in package["resources"]:
+                found = typed_resources.get((package["package_id"], resource["semantic_model_id"]), {})
+                typed_columns = {column["name"]: column for column in found.get("columns", [])}
+                resource["columns"] = [typed_columns.get(column["name"], column) for column in resource["columns"]]
+    except (KeyError, TypeError):
+        return typed
+    return untyped
+
+
+def load_semantic_contract(
+    path: Path,
+    exporter: EngineExporter | None = None,
+    *,
+    physical_types: bool = True,
+) -> dict[str, Any]:
+    """Ask the engine for the semantic contract of one package.
+
+    With ``physical_types`` (the engines' own default), column types come from
+    the package's local DuckDB file where it has the column. Without it, the
+    export reads the package files alone. Either way every column the package
+    needs stays in the contract.
+    """
     producer = exporter or engine_exporter()
-    payload = producer(path)
+    if not _accepts_physical_types(producer):
+        payload = producer(path)
+    elif physical_types:
+        payload = _keep_every_column(producer(path, physical_types=False), producer(path, physical_types=True))
+    else:
+        payload = producer(path, physical_types=False)
     if not isinstance(payload, dict):
         raise SystemExit("semantic_rails.contracts.export_semantic_contract must return a mapping")
     if payload.get("contract_format_version") != 1:
@@ -145,7 +196,8 @@ def build_contract(
 ) -> dict[str, Any]:
     validate_args(args)
     semantic_path = Path(args.semantic_package).expanduser().resolve()
-    payload = load_semantic_contract(semantic_path, exporter=exporter)
+    physical_types = getattr(args, "physical_types", True)
+    payload = load_semantic_contract(semantic_path, exporter=exporter, physical_types=physical_types)
     payload = selected_semantic_contract(payload, set(args.include_model or []))
     model_map = parse_model_map(args.model_map or [])
 
@@ -233,6 +285,15 @@ def parser() -> argparse.ArgumentParser:
     value.add_argument("--contract-enforced", default=True, type=bool_arg)
     value.add_argument("--allow-extra-columns", default=True, type=bool_arg)
     value.add_argument("--require-model-version", default=False, type=bool_arg)
+    value.add_argument(
+        "--physical-types",
+        default=True,
+        type=bool_arg,
+        help=(
+            "Read column types from the package's local DuckDB file (default true). "
+            "false exports from the package files alone, the same with or without a warehouse"
+        ),
+    )
     return value
 
 

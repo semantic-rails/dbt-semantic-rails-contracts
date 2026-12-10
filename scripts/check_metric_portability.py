@@ -12,16 +12,14 @@ from semantic_rails.contracts import export_metric_portability, load_contract_fi
 
 from export_semantic_rails_contract import build_contract, parser
 
-# Natively authored package for the engine corpus. The engine owns the corpus
-# identity and expected metric IDs; this package must reproduce them.
-PORTABLE_PACKAGE = Path(__file__).resolve().parents[1] / "integration_tests" / "portable_customers"
-
-
 def main() -> None:
+    # argv[2]: the natively authored package for the installed engine line. The
+    # engine owns the corpus identity and expected metric IDs; it must reproduce them.
     output = Path(sys.argv[1])
+    portable_package = Path(sys.argv[2])
     output.parent.mkdir(parents=True, exist_ok=True)
     corpus = load_contract_fixture("metric_portability.v1.json")
-    portable = export_metric_portability(PORTABLE_PACKAGE)
+    portable = export_metric_portability(portable_package)
     identity = (portable["package"]["id"], portable["package"]["namespace"])
     if identity != (corpus["package_id"], corpus["namespace"]):
         raise SystemExit(f"Expected corpus package {(corpus['package_id'], corpus['namespace'])}, got {identity}.")
@@ -30,7 +28,7 @@ def main() -> None:
         raise SystemExit(f"Expected corpus metrics {corpus['expected_metric_ids']}, got {metric_ids}.")
     args = parser().parse_args(
         [
-            str(PORTABLE_PACKAGE),
+            str(portable_package),
             "--dbt-package",
             "semantic_rails_contracts_integration_tests",
             "--dbt-version",

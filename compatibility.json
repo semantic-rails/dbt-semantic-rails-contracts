@@ -1,21 +1,35 @@
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "package": {
     "name": "dbt-semantic-rails-contracts",
     "dbt_project_name": "semantic_rails_contracts",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "release_state": "unreleased",
     "runtime_python": ">=3.10",
     "export_python": ">=3.11"
   },
   "engine": {
     "name": "semantic-rails",
-    "version": "0.3.0",
-    "specifier": ">=0.3,<0.4",
-    "release_state": "released",
+    "specifier": ">=0.3,<0.5",
     "repository": "https://github.com/semantic-rails/semantic-rails.git",
-    "tag": "v0.3.0",
-    "engine_candidate_sha": "cee7f2a725b8d1b350f2114c3c267ddbe09d4719"
+    "lines": [
+      {
+        "line": "0.3",
+        "specifier": ">=0.3,<0.4",
+        "release_test_version": "0.3.8",
+        "release_state": "released",
+        "tag": "v0.3.8",
+        "engine_candidate_sha": "92bda84487d2df7a34b006020d31fc92f3388d7d"
+      },
+      {
+        "line": "0.4",
+        "specifier": ">=0.4,<0.5",
+        "release_test_version": "0.4.1",
+        "release_state": "released",
+        "tag": "v0.4.1",
+        "engine_candidate_sha": "dce2b766d988feaab11446e9fdf89e9dd55ad1a5"
+      }
+    ]
   },
   "dbt": {
     "specifier": ">=1.11.2,<2.0",

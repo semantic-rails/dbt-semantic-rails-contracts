@@ -26,10 +26,7 @@ jobs:
     name: Contract and release metadata
     runs-on: ubuntu-latest
     outputs:
-      engine_release_state: ${{ steps.compatibility.outputs.engine_release_state }}
-      engine_candidate_sha: ${{ steps.compatibility.outputs.engine_candidate_sha }}
-      engine_minimum_spec: ${{ steps.compatibility.outputs.engine_minimum_spec }}
-      engine_compatible_spec: ${{ steps.compatibility.outputs.engine_compatible_spec }}
+      engine_lines: ${{ steps.compatibility.outputs.engine_lines }}
     steps:
       - name: Check out dbt contracts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,23 +50,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Each engine line runs at the exact release-test version compatibility.json pins.
         include:
           - compatibility: runtime-minimum
             python-version: "3.10"
             dbt-core: "dbt-core==1.11.2"
-            engine-selection: "none"
+            engine-line: "none"
             skip-export-tests: "true"
-          - compatibility: full-minimum
+          - compatibility: minimum
             python-version: "3.11"
             dbt-core: "dbt-core==1.11.2"
-            engine-selection: "minimum"
+            engine-line: "0.3"
             skip-export-tests: "false"
-          - compatibility: full-latest
+          - compatibility: latest
             python-version: "3.12"
             dbt-core: "dbt-core>=1.11.2,<2.0"
-            engine-selection: "latest"
+            engine-line: "0.3"
             skip-export-tests: "false"
-    name: ${{ needs.metadata.outputs.engine_release_state }} engine / dbt ${{ matrix.compatibility }} / Python ${{ matrix.python-version }}
+          - compatibility: minimum
+            python-version: "3.11"
+            dbt-core: "dbt-core==1.11.2"
+            engine-line: "0.4"
+            skip-export-tests: "false"
+          - compatibility: latest
+            python-version: "3.12"
+            dbt-core: "dbt-core>=1.11.2,<2.0"
+            engine-line: "0.4"
+            skip-export-tests: "false"
+    env:
+      ENGINE_RELEASE_STATE: ${{ fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].release_state || 'none' }}
+      ENGINE_PIN: ${{ fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].pin || '' }}
+      ENGINE_CANDIDATE_SHA: ${{ fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].candidate_sha || '' }}
+    name: ${{ matrix.engine-line == 'none' && 'no engine' || format('{0} engine {1}', fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].release_state, fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].pin) }} / dbt ${{ matrix.compatibility }} / Python ${{ matrix.python-version }}
     steps:
       - name: Check out dbt contracts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,22 +91,23 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements-dev.txt
+      - name: Require a declared engine line
+        if: matrix.engine-line != 'none'
+        run: test -n "${ENGINE_PIN}"
       - name: Check out the exact approved engine candidate
-        if: matrix.engine-selection != 'none' && needs.metadata.outputs.engine_release_state == 'candidate'
+        if: env.ENGINE_RELEASE_STATE == 'candidate'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: semantic-rails/semantic-rails
-          ref: ${{ needs.metadata.outputs.engine_candidate_sha }}
+          ref: ${{ env.ENGINE_CANDIDATE_SHA }}
           path: semantic-rails-engine
       - name: Verify the exact approved engine candidate
-        if: matrix.engine-selection != 'none' && needs.metadata.outputs.engine_release_state == 'candidate'
-        env:
-          EXPECTED_SHA: ${{ needs.metadata.outputs.engine_candidate_sha }}
+        if: env.ENGINE_RELEASE_STATE == 'candidate'
         run: |
           RESOLVED_SHA="$(git -C semantic-rails-engine rev-parse HEAD)"
           test "$(git -C semantic-rails-engine status --porcelain)" = ""
-          if [[ "${RESOLVED_SHA}" != "${EXPECTED_SHA}" ]]; then
-            echo "Resolved engine checkout ${RESOLVED_SHA} does not match ${EXPECTED_SHA}." >&2
+          if [[ "${RESOLVED_SHA}" != "${ENGINE_CANDIDATE_SHA}" ]]; then
+            echo "Resolved engine checkout ${RESOLVED_SHA} does not match ${ENGINE_CANDIDATE_SHA}." >&2
             exit 1
           fi
       - name: Install compatibility environment
@@ -106,31 +119,22 @@ jobs:
             -r "${RUNNER_TEMP}/requirements-without-engine.txt" \
             "${{ matrix.dbt-core }}"
       - name: Build and install the exact approved engine candidate
-        if: matrix.engine-selection != 'none' && needs.metadata.outputs.engine_release_state == 'candidate'
-        env:
-          EXPECTED_VERSION: ${{ needs.metadata.outputs.engine_minimum_spec }}
+        if: env.ENGINE_RELEASE_STATE == 'candidate'
         run: |
           python -m pip install "build>=1.2"
           python -m build --wheel --outdir engine-dist semantic-rails-engine
           ENGINE_WHEEL="$(find engine-dist -maxdepth 1 -name 'semantic_rails-*.whl' -print -quit)"
           test -n "${ENGINE_WHEEL}"
           python -m pip install "${ENGINE_WHEEL}"
-          python -c \
-            'from importlib.metadata import version; import os; assert "semantic-rails==" + version("semantic-rails") == os.environ["EXPECTED_VERSION"]'
           sha256sum "${ENGINE_WHEEL}" >> "${GITHUB_STEP_SUMMARY}"
       - name: Install the released engine artifact
-        if: matrix.engine-selection != 'none' && needs.metadata.outputs.engine_release_state == 'released'
-        env:
-          ENGINE_SELECTION: ${{ matrix.engine-selection }}
-          ENGINE_MINIMUM_SPEC: ${{ needs.metadata.outputs.engine_minimum_spec }}
-          ENGINE_COMPATIBLE_SPEC: ${{ needs.metadata.outputs.engine_compatible_spec }}
+        if: env.ENGINE_RELEASE_STATE == 'released'
+        run: python -m pip install "${ENGINE_PIN}"
+      - name: Require the exact engine version
+        if: matrix.engine-line != 'none'
         run: |
-          case "${ENGINE_SELECTION}" in
-            minimum) ENGINE_SPEC="${ENGINE_MINIMUM_SPEC}" ;;
-            latest) ENGINE_SPEC="${ENGINE_COMPATIBLE_SPEC}" ;;
-            *) echo "Unknown engine selection ${ENGINE_SELECTION}." >&2; exit 1 ;;
-          esac
-          python -m pip install "${ENGINE_SPEC}"
+          python -c \
+            'from importlib.metadata import version; import os; assert "semantic-rails==" + version("semantic-rails") == os.environ["ENGINE_PIN"], version("semantic-rails")'
       - name: Run integration matrix
         env:
           SKIP_EXPORT_TESTS: ${{ matrix.skip-export-tests }}
