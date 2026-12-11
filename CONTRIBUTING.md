@@ -12,15 +12,17 @@ helper may call the public
 `semantic_rails.contracts.export_semantic_contract` API outside dbt; runtime
 macros must remain independent.
 
-## Local Verification
+## Local verification
+
+Use uv to run the integration checks in an isolated environment.
 
 ```shell
-python -m pip install -r requirements-dev.txt
-./scripts/run_integration_tests.sh
+uv run --no-project --python 3.12 --with-requirements requirements-dev.txt bash scripts/run_integration_tests.sh
 ```
 
-If `uv` is installed, the script can provision its own temporary dbt/PyYAML
-environment.
+Run the checks relevant to your change during development. CI exercises
+the supported runtime and exporter combinations. Release qualification
+requires the exact engine artifact specified by the compatibility policy.
 
 The macro runtime supports Python 3.10, but the engine-backed exporter follows
 the engine floor of Python 3.11. Set `SKIP_EXPORT_TESTS=true` only for the
