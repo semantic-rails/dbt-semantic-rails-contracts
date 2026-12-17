@@ -274,7 +274,7 @@ PY
 if [[ "${ENGINE_LINE}" == "0.4" ]]; then
 run_success "engine 0.4 warehouse types never drop a contract column" "${PYTHON[@]}" - "${ROOT_DIR}" "${EXPORT_FIXTURE}" <<'PY'
 import importlib.util
-import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -294,15 +294,15 @@ def customers(payload):
 
 
 with tempfile.TemporaryDirectory() as folder:
-    database = Path(folder) / "fixture.duckdb"
+    fixture = shutil.copytree(fixture, Path(folder) / "package")
+    database = fixture / "fixture.duckdb"
     with duckdb.connect(str(database)) as connection:
         connection.execute("CREATE TABLE customers (customer_id INTEGER)")
-    os.environ["SEMANTIC_RAILS_FIXTURE_DUCKDB"] = str(database)
     # The engine alone drops customer_name, which this warehouse lacks.
     assert [c["name"] for c in customers(export_semantic_contract(fixture))] == ["customer_id"]
-    typed = customers(module.build_contract(module.parser().parse_args([fixture])))
+    typed = customers(module.build_contract(module.parser().parse_args([str(fixture)])))
     assert [(c["name"], c.get("data_type")) for c in typed] == [("customer_id", "integer"), ("customer_name", None)]
-    untyped = customers(module.build_contract(module.parser().parse_args([fixture, "--physical-types", "false"])))
+    untyped = customers(module.build_contract(module.parser().parse_args([str(fixture), "--physical-types", "false"])))
     assert [(c["name"], c.get("data_type")) for c in untyped] == [("customer_id", None), ("customer_name", None)]
 PY
 fi
