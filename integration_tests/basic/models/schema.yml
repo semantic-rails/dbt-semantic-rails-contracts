@@ -2,9 +2,9 @@ version: 2
 
 models:
   - name: customers
-    access: public
     latest_version: 1
     config:
+      access: public
       materialized: table
       contract:
         enforced: true

@@ -1,0 +1,11 @@
+table: orders
+derived:
+  status_bucket: if(status = 'active', 'active', 'other')
+keys:
+  order_id: primary order
+  customer_id: foreign customer
+clocks: [ordered_at]
+dimensions: [status_bucket]
+measures:
+  revenue: sum(order_amount) by ordered_at
+  distinct_customers: count_distinct(customer) by ordered_at

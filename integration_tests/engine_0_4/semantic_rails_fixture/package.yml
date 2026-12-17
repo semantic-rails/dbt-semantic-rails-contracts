@@ -1,0 +1,5 @@
+package: semantic_fixture
+warehouse: duckdb
+schema: main
+# The warehouse test creates this file in a temporary copy of the package.
+connection: {path: fixture.duckdb}

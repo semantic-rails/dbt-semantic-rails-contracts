@@ -1,0 +1,8 @@
+table: customers
+keys:
+  customer_id: primary customer
+dimensions: [customer_name]
+measures:
+  customer_count:
+    is: count_distinct(customer)
+    description: Distinct customers
