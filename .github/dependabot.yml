@@ -1,29 +1,47 @@
 version: 2
 
-# Keep compatible updates together; review major upgrades separately.
+# One weekly pull request per ecosystem for everything but majors, and one for majors.
+# A dependency joins the first group it matches, so the major group comes first and the
+# group after it takes every other update (minor, patch, requirement): no bump is left on
+# its own. A non-major bump merges itself once its required checks pass (the
+# organization's dependency job); a major, or a bump whose checks fail, waits for a
+# maintainer. Security updates are not grouped and are not held by the cooldown; a
+# non-major one lands the same way.
 updates:
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+      day: monday
+      time: "07:00"
+      timezone: "America/New_York"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
     # compatibility.json owns these ranges; they move in reviewed pin PRs only.
     ignore:
       - dependency-name: "semantic-rails"
       - dependency-name: "dbt-core"
       - dependency-name: "dbt-duckdb"
     groups:
-      pip-compatible:
-        update-types: [minor, patch]
       pip-major:
+        patterns: ["*"]
         update-types: [major]
+      pip:
+        patterns: ["*"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+      day: monday
+      time: "07:00"
+      timezone: "America/New_York"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
     groups:
-      github-actions-compatible:
-        update-types: [minor, patch]
       github-actions-major:
+        patterns: ["*"]
         update-types: [major]
+      github-actions:
+        patterns: ["*"]
