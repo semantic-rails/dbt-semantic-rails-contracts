@@ -125,9 +125,9 @@ line is `released` and each public engine tag resolves to its commit.
    ```yaml
    models:
      - name: orders
-       access: public
        latest_version: 1
        config:
+         access: public
          contract:
            enforced: true
        columns:

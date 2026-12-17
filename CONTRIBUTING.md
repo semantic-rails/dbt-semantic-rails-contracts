@@ -44,8 +44,9 @@ which includes DuckDB, and uses a temporary copy of the basic project.
 uv run --python 3.12 scripts/check_dbt_v2.py
 ```
 
-The expected `DBT_COLUMN_MISSING` error in the last operation verifies
-that the macro rejects a contract that requires a missing column.
+The expected `DBT_COLUMN_MISSING` error in the assertion verifies
+that the macro rejects a contract that requires a missing column. The final
+operation checks the same error in the JSON validation report.
 
 ## Release Rules
 

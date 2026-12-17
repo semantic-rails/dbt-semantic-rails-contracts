@@ -18,7 +18,7 @@ FIXTURES = ROOT / "integration_tests"
 
 
 def check_project(project: Path) -> None:
-    def dbt(*args: str, expect_error: str | None = None) -> None:
+    def dbt(*args: str, expect_error: str | None = None) -> str:
         result = subprocess.run(
             ["dbt", *args, "--profiles-dir", "."],
             cwd=project,
@@ -31,6 +31,7 @@ def check_project(project: Path) -> None:
             result.check_returncode()
         elif result.returncode == 0 or expect_error not in result.stdout:
             raise SystemExit(f"Expected a dbt failure with {expect_error}")
+        return result.stdout
 
     dbt("deps")
     dbt("parse")
@@ -41,7 +42,14 @@ def check_project(project: Path) -> None:
     dbt(*operation, "--args", json.dumps({"contract": contract}))
     columns = contract["semantic"]["packages"][0]["resources"][0]["columns"]
     columns.append({"name": "missing_v2_column", "required_by": []})
-    dbt(*operation, "--args", json.dumps({"contract": contract}), expect_error="DBT_COLUMN_MISSING")
+    drift = json.dumps({"contract": contract})
+    dbt(*operation, "--args", drift, expect_error="DBT_COLUMN_MISSING")
+    output = dbt("run-operation", "semantic_rails_contract_report", "--args", drift)
+    reports = [json.loads(line) for line in output.splitlines() if line.lstrip().startswith("{")]
+    if len(reports) != 1 or reports[0]["ok"] is not False or [
+        issue["code"] for issue in reports[0]["issues"]
+    ] != ["DBT_COLUMN_MISSING"]:
+        raise SystemExit("Expected one failed report naming only the missing column")
 
 
 def main() -> None:
