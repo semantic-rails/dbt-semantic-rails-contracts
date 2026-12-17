@@ -64,6 +64,11 @@ dbt Core release and the newest compatible 1.x release with DuckDB. The
 dbt-native macro/runtime surface supports Python 3.10+. The optional exporter
 uses the engine's public producer API and therefore requires Python 3.11+.
 
+CI also runs a separate dbt v2 (Fusion) smoke test with the bundled DuckDB
+adapter. It checks package installation, parsing, a model build, the column
+test, contract validation and missing-column detection. This covers the
+pinned CLI only. The full compatibility matrix still targets dbt 1.x.
+
 The exporter supports two engine lines side by side: Semantic Rails 0.3.x and
 0.4.x (`semantic-rails>=0.3,<0.5`). The contract it writes is format 1 on both.
 
@@ -71,7 +76,7 @@ Required pull-request checks include a Python 3.10/dbt 1.11.2 runtime-only lane
 and, for each engine line, a minimum-dbt lane (Python 3.11, dbt 1.11.2) and a
 latest-dbt lane (Python 3.12). Each engine lane installs the exact
 release-test version `compatibility.json` pins for its line, today
-`semantic-rails==0.3.8` and `semantic-rails==0.4.1` from PyPI, with no source
+`semantic-rails==0.3.8` and `semantic-rails==0.4.2` from PyPI, with no source
 fallback. While a line's `release_state` is `candidate`, its lanes build and
 test only that line's exact approved `engine_candidate_sha`; maintainers change
 it to `released` once that commit is tagged and published. A weekly advisory

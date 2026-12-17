@@ -24,10 +24,10 @@
       {
         "line": "0.4",
         "specifier": ">=0.4,<0.5",
-        "release_test_version": "0.4.1",
+        "release_test_version": "0.4.2",
         "release_state": "released",
-        "tag": "v0.4.1",
-        "engine_candidate_sha": "dce2b766d988feaab11446e9fdf89e9dd55ad1a5"
+        "tag": "v0.4.2",
+        "engine_candidate_sha": "58d448e6bbb10e07520b512f2cea479bfaac61d9"
       }
     ]
   },

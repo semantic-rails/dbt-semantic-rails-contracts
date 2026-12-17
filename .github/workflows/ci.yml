@@ -140,6 +140,19 @@ jobs:
           SKIP_EXPORT_TESTS: ${{ matrix.skip-export-tests }}
         run: ./scripts/run_integration_tests.sh
 
+  dbt-v2:
+    name: dbt v2 (Fusion) / DuckDB
+    runs-on: ubuntu-latest
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+      - name: Check contracts with the bundled DuckDB adapter
+        run: uv run --python 3.12 scripts/check_dbt_v2.py
+
   engine-candidate:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: metadata
@@ -213,16 +226,18 @@ jobs:
   all-checks:
     name: All checks pass
     if: ${{ always() }}
-    needs: [metadata, engine-compatibility, engine-candidate]
+    needs: [metadata, engine-compatibility, engine-candidate, dbt-v2]
     runs-on: ubuntu-latest
     steps:
       - name: Require every applicable compatibility lane
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DBT_V2_RESULT: ${{ needs['dbt-v2'].result }}
           METADATA_RESULT: ${{ needs.metadata.result }}
           ENGINE_COMPATIBILITY_RESULT: ${{ needs['engine-compatibility'].result }}
           ENGINE_CANDIDATE_RESULT: ${{ needs['engine-candidate'].result }}
         run: |
+          test "$DBT_V2_RESULT" = "success"
           test "$METADATA_RESULT" = "success"
           if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "push" ]]; then
             test "$ENGINE_COMPATIBILITY_RESULT" = "success"

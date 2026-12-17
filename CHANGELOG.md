@@ -5,10 +5,12 @@
 Not tagged yet. The contract stays format 1, binding version 1, and the dbt
 macros read the same payloads as before.
 
+- CI checks the dbt v2 (Fusion) CLI with DuckDB, including a contract that
+  must fail for a missing column.
 - Supports Semantic Rails engine 0.3.x and 0.4.x side by side. The export helper
   needs `semantic-rails>=0.3,<0.5`; dbt runtime still needs no engine.
 - `compatibility.json` is manifest version 2: `engine.lines` declares each
-  supported line's range, exact release-test version (0.3.8 and 0.4.1), tag,
+  supported line's range, exact release-test version (0.3.8 and 0.4.2), tag,
   approved commit and `release_state`. CI tests every line at its exact pin
   from PyPI, with minimum and latest dbt, and the release workflow tests the
   source archive against each line's wheel. Release provenance is version 2 and

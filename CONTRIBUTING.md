@@ -23,7 +23,7 @@ uv run --no-project --python 3.12 --with-requirements requirements-dev.txt bash 
 Run the checks relevant to your change during development. To test both
 engine lines, run the command above once with each exact engine pin from
 `compatibility.json` added before `bash`, for example
-`--with semantic-rails==0.4.1`. CI verifies both lines and the runtime alone.
+`--with semantic-rails==0.4.2`. CI verifies both lines and the runtime alone.
 Release qualification requires the exact engine artifact for each line.
 
 Each engine line has its own fixtures under `integration_tests/engine_<line>/`,
@@ -34,6 +34,18 @@ The macro runtime supports Python 3.10, but the engine-backed exporter follows
 the engine floor of Python 3.11. Set `SKIP_EXPORT_TESTS=true` only for the
 dedicated Python 3.10 runtime lane; release and candidate lanes must exercise
 the exporter against an exact engine artifact.
+
+### dbt v2 (Fusion)
+
+Run the v2 smoke test in its own environment. The script pins the dbt CLI,
+which includes DuckDB, and uses a temporary copy of the basic project.
+
+```shell
+uv run --python 3.12 scripts/check_dbt_v2.py
+```
+
+The expected `DBT_COLUMN_MISSING` error in the last operation verifies
+that the macro rejects a contract that requires a missing column.
 
 ## Release Rules
 
