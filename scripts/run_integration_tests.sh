@@ -251,6 +251,20 @@ assert payload["semantic"]["packages"][0]["resources"][0]["columns"] == [
     {"name": "customer_id", "data_type": "integer", "required_by": ["entity.customer"]},
     {"name": "customer_name", "required_by": ["attribute.customer_name"]},
 ]
+# A malformed export must not silently fall back to the shorter typed list.
+for malformed_side in (False, True):
+    def malformed_exporter(path, *, physical_types=True):
+        value = typed_exporter(path, physical_types=physical_types)
+        if physical_types == malformed_side:
+            value["semantic"]["packages"][0]["resources"][0]["columns"] = None
+        return value
+
+    try:
+        module.build_contract(args, exporter=malformed_exporter)
+    except SystemExit as exc:
+        assert "Cannot reconcile" in str(exc), exc
+    else:
+        raise AssertionError("Malformed export accepted")
 typed_calls.clear()
 untyped_args = module.parser().parse_args(["${EXPORT_FIXTURE}", "--physical-types", "false"])
 payload = module.build_contract(untyped_args, exporter=typed_exporter)

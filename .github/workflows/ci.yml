@@ -50,13 +50,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each engine line runs at the exact release-test version compatibility.json pins.
+        # Check each released floor as well as the exact pins in compatibility.json.
         include:
           - compatibility: runtime-minimum
             python-version: "3.10"
             dbt-core: "dbt-core==1.11.2"
             engine-line: "none"
             skip-export-tests: "true"
+          - compatibility: minimum
+            python-version: "3.11"
+            dbt-core: "dbt-core==1.11.2"
+            engine-line: "0.3"
+            floor: "semantic-rails==0.3.0"
+            skip-export-tests: "false"
+          - compatibility: minimum
+            python-version: "3.11"
+            dbt-core: "dbt-core==1.11.2"
+            engine-line: "0.4"
+            floor: "semantic-rails==0.4.0"
+            skip-export-tests: "false"
           - compatibility: minimum
             python-version: "3.11"
             dbt-core: "dbt-core==1.11.2"
@@ -78,10 +90,10 @@ jobs:
             engine-line: "0.4"
             skip-export-tests: "false"
     env:
-      ENGINE_RELEASE_STATE: ${{ fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].release_state || 'none' }}
-      ENGINE_PIN: ${{ fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].pin || '' }}
+      ENGINE_RELEASE_STATE: ${{ matrix.floor && 'released' || fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].release_state || 'none' }}
+      ENGINE_PIN: ${{ matrix.floor || fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].pin || '' }}
       ENGINE_CANDIDATE_SHA: ${{ fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].candidate_sha || '' }}
-    name: ${{ matrix.engine-line == 'none' && 'no engine' || format('{0} engine {1}', fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].release_state, fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].pin) }} / dbt ${{ matrix.compatibility }} / Python ${{ matrix.python-version }}
+    name: ${{ matrix.engine-line == 'none' && 'no engine' || format('{0} engine {1}', matrix.floor && 'released' || fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].release_state, matrix.floor || fromJSON(needs.metadata.outputs.engine_lines)[matrix.engine-line].pin) }} / dbt ${{ matrix.compatibility }} / Python ${{ matrix.python-version }}
     steps:
       - name: Check out dbt contracts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -51,8 +51,6 @@ def _keep_every_column(untyped: Any, typed: Any) -> Any:
     contract must keep it, so the gate fails on it instead of forgetting it.
     Engine 0.3 never drops one, so its typed export comes back unchanged.
     """
-    if not isinstance(untyped, dict) or not isinstance(typed, dict):
-        return typed
     try:
         typed_resources = {
             (package["package_id"], resource["semantic_model_id"]): resource
@@ -61,11 +59,11 @@ def _keep_every_column(untyped: Any, typed: Any) -> Any:
         }
         for package in untyped["semantic"]["packages"]:
             for resource in package["resources"]:
-                found = typed_resources.get((package["package_id"], resource["semantic_model_id"]), {})
-                typed_columns = {column["name"]: column for column in found.get("columns", [])}
+                found = typed_resources[package["package_id"], resource["semantic_model_id"]]
+                typed_columns = {column["name"]: column for column in found["columns"]}
                 resource["columns"] = [typed_columns.get(column["name"], column) for column in resource["columns"]]
-    except (KeyError, TypeError):
-        return typed
+    except (KeyError, TypeError) as exc:
+        raise SystemExit("Cannot reconcile typed and untyped Semantic Rails contract resources") from exc
     return untyped
 
 

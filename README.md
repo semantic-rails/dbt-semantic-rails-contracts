@@ -74,7 +74,8 @@ The exporter supports two engine lines side by side: Semantic Rails 0.3.x and
 
 Required pull-request checks include a Python 3.10/dbt 1.11.2 runtime-only lane
 and, for each engine line, a minimum-dbt lane (Python 3.11, dbt 1.11.2) and a
-latest-dbt lane (Python 3.12). Each engine lane installs the exact
+latest-dbt lane (Python 3.12). Additional minimum-dbt jobs test the oldest
+supported engine versions, 0.3.0 and 0.4.0. The other jobs install the exact
 release-test version `compatibility.json` pins for its line, today
 `semantic-rails==0.3.8` and `semantic-rails==0.4.2` from PyPI, with no source
 fallback. While a line's `release_state` is `candidate`, its lanes build and
