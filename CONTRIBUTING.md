@@ -12,20 +12,19 @@ helper may call the public
 `semantic_rails.contracts.export_semantic_contract` API outside dbt; runtime
 macros must remain independent.
 
-## Local Verification
+## Local verification
+
+Use uv to run the integration checks in an isolated environment.
 
 ```shell
-python -m pip install -r requirements-dev.txt
-./scripts/run_integration_tests.sh
+uv run --no-project --python 3.12 --with-requirements requirements-dev.txt bash scripts/run_integration_tests.sh
 ```
 
-If `uv` is installed, the script can provision its own temporary dbt/PyYAML
-environment. Run it once per engine line:
-
-```shell
-SEMANTIC_RAILS_ENGINE_SPEC=semantic-rails==0.3.8 ./scripts/run_integration_tests.sh
-SEMANTIC_RAILS_ENGINE_SPEC=semantic-rails==0.4.1 ./scripts/run_integration_tests.sh
-```
+Run the checks relevant to your change during development. To test both
+engine lines, run the command above once with each exact engine pin from
+`compatibility.json` added before `bash`, for example
+`--with semantic-rails==0.4.1`. CI verifies both lines and the runtime alone.
+Release qualification requires the exact engine artifact for each line.
 
 Each engine line has its own fixtures under `integration_tests/engine_<line>/`,
 because engine 0.4 loads no 0.3 package. The script picks the installed
