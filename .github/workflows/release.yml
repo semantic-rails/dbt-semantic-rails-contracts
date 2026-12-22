@@ -59,19 +59,27 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           mkdir -p dependency-artifacts
-          python -m pip download \
-            --only-binary=:all: \
-            --no-deps \
-            "semantic-rails==${ENGINE_VERSION}" \
-            --dest dependency-artifacts
+          # ENGINE_PINS holds one exact release-test version per supported engine line.
+          for ENGINE_PIN in ${ENGINE_PINS}; do
+            python -m pip download \
+              --only-binary=:all: \
+              --no-deps \
+              "${ENGINE_PIN}" \
+              --dest dependency-artifacts
+          done
           python -m pip install \
-            dependency-artifacts/*.whl \
             "dbt-core==${DBT_RELEASE_TEST_VERSION}" \
             "dbt-duckdb==${DBT_ADAPTER_RELEASE_TEST_VERSION}" \
             "PyYAML>=6.0" \
             "jsonschema>=4.23"
-      - name: Test the exact source artifact
-        run: candidate/scripts/run_integration_tests.sh
+      - name: Test the exact source artifact against each engine line
+        run: |
+          for ENGINE_PIN in ${ENGINE_PINS}; do
+            ENGINE_WHEEL="$(find dependency-artifacts -maxdepth 1 -name "semantic_rails-${ENGINE_PIN#semantic-rails==}-*.whl" -print -quit)"
+            test -n "${ENGINE_WHEEL}"
+            python -m pip install "${ENGINE_WHEEL}"
+            candidate/scripts/run_integration_tests.sh
+          done
       - name: Generate checksums and provenance
         run: |
           python candidate/scripts/generate_release_provenance.py \

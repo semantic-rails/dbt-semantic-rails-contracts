@@ -902,7 +902,7 @@
     "ok": not has_errors.value,
     "validator": {
       "name": "dbt-semantic-rails-contracts",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     "input": {
       "contract_format_version": contract_format_version,

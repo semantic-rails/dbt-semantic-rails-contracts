@@ -19,6 +19,8 @@ PACKAGE_RELEASE_STATES = {"unreleased", "released"}
 INSTALL_DOCS = ("README.md", "examples/packages.yml")
 REVISION_RE = re.compile(r"""^\s*revision:\s*["']?([^"'\s#]+)""", re.MULTILINE)
 VERSION_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
+VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+LINE_RE = re.compile(r"^\d+\.\d+$")
 
 
 def _normalized_requirement(value: str) -> str:
@@ -59,6 +61,41 @@ def _resolve_remote_tag(repository: str, tag: str) -> str:
 
 def _version_key(value: str) -> tuple[int, ...]:
     return tuple(int(part) for part in value.lstrip("v").split("."))
+
+
+def _next_line(line: str) -> str:
+    major, minor = line.split(".")
+    return f"{major}.{int(minor) + 1}"
+
+
+def _engine_lines(engine: dict) -> list[dict]:
+    """Each supported engine line: its range, exact release-test version, tag and commit."""
+    lines = engine.get("lines")
+    if not isinstance(lines, list) or not lines:
+        raise SystemExit("compatibility.json engine.lines must list at least one engine line.")
+    names = [str(row.get("line")) for row in lines]
+    if any(LINE_RE.fullmatch(name) is None for name in names):
+        raise SystemExit("Every compatibility.json engine line must be MAJOR.MINOR, such as 0.4.")
+    if names != sorted(names, key=_version_key) or len(set(names)) != len(names):
+        raise SystemExit("compatibility.json engine.lines must be unique and in version order.")
+    for row in lines:
+        line = str(row["line"])
+        version = str(row.get("release_test_version"))
+        if row.get("specifier") != f">={line},<{_next_line(line)}":
+            raise SystemExit(f"Engine line {line} specifier must be >={line},<{_next_line(line)}.")
+        if VERSION_RE.fullmatch(version) is None or not version.startswith(f"{line}."):
+            raise SystemExit(f"Engine line {line} release_test_version must be an exact {line}.x release.")
+        if row.get("tag") != f"v{version}":
+            raise SystemExit(f"Engine line {line} tag must be v{version}.")
+        if row.get("release_state") not in ENGINE_RELEASE_STATES:
+            raise SystemExit(f"Engine line {line} release_state must be candidate or released.")
+        candidate_sha = row.get("engine_candidate_sha")
+        if not isinstance(candidate_sha, str) or SHA_RE.fullmatch(candidate_sha) is None:
+            raise SystemExit(f"Engine line {line} requires an exact engine_candidate_sha.")
+    expected = f">={names[0]},<{_next_line(names[-1])}"
+    if engine.get("specifier") != expected:
+        raise SystemExit(f"compatibility.json engine.specifier must be {expected}, spanning every line.")
+    return lines
 
 
 def _check_install_revisions(version: str, package_release_state: str) -> None:
@@ -113,7 +150,6 @@ def main(argv: list[str] | None = None) -> int:
     engine = manifest["engine"]
     dbt = manifest["dbt"]
     adapter = manifest["dbt_adapter"]
-    release_state = engine.get("release_state")
     package_release_state = package.get("release_state")
 
     version = str(project["version"])
@@ -140,12 +176,11 @@ def main(argv: list[str] | None = None) -> int:
             f"Set compatibility.json package.release_state to released before tagging {args.tag}."
         )
     _check_install_revisions(version, package_release_state)
+    if manifest.get("manifest_version") != 2:
+        raise SystemExit("compatibility.json manifest_version must be 2.")
     if engine.get("name") != "semantic-rails":
         raise SystemExit("compatibility.json engine.name must be semantic-rails.")
-    if release_state not in ENGINE_RELEASE_STATES:
-        raise SystemExit(
-            "compatibility.json engine.release_state must be candidate or released."
-        )
+    lines = _engine_lines(engine)
 
     requirements = [
         row.strip()
@@ -191,56 +226,42 @@ def main(argv: list[str] | None = None) -> int:
                 f"{schema_path.name} $id does not match compatibility.json."
             )
 
-    candidate_sha = engine.get("engine_candidate_sha")
-    candidate_ready = (
-        isinstance(candidate_sha, str) and SHA_RE.fullmatch(candidate_sha) is not None
-    )
-    if not candidate_ready:
-        raise SystemExit(
-            f"Engine release_state {release_state} requires an exact "
-            "engine_candidate_sha."
-        )
-
-    resolved_engine_sha: str | None = None
+    resolved_tags: dict[str, str] = {}
     if args.verify_engine_tag:
-        if release_state != "released":
-            raise SystemExit(
-                "Set compatibility.json engine.release_state to released only "
-                "after the approved engine artifact is on PyPI."
-            )
-        if not candidate_ready:
-            raise SystemExit(
-                "Cannot verify the engine tag until engine_candidate_sha is filled."
-            )
-        resolved_engine_sha = _resolve_remote_tag(
-            str(engine["repository"]), str(engine["tag"])
-        )
-        if resolved_engine_sha != candidate_sha:
-            raise SystemExit(
-                f"Engine tag {engine['tag']} resolves to {resolved_engine_sha}, "
-                f"not approved candidate {candidate_sha}."
-            )
+        for row in lines:
+            if row["release_state"] != "released":
+                raise SystemExit(
+                    f"Set engine line {row['line']} release_state to released only "
+                    "after the approved engine artifact is on PyPI."
+                )
+            resolved = _resolve_remote_tag(str(engine["repository"]), str(row["tag"]))
+            if resolved != row["engine_candidate_sha"]:
+                raise SystemExit(
+                    f"Engine tag {row['tag']} resolves to {resolved}, "
+                    f"not approved candidate {row['engine_candidate_sha']}."
+                )
+            resolved_tags[str(row["tag"])] = resolved
 
-    engine_values = {
-        "ENGINE_RELEASE_STATE": str(release_state),
-        "ENGINE_VERSION": str(engine["version"]),
-        "ENGINE_CANDIDATE_SHA": str(candidate_sha or ""),
-        "ENGINE_MINIMUM_SPEC": f"{engine['name']}=={engine['version']}",
-        "ENGINE_COMPATIBLE_SPEC": f"{engine['name']}{engine['specifier']}",
+    engine_lines = {
+        str(row["line"]): {
+            "release_state": str(row["release_state"]),
+            "pin": f"{engine['name']}=={row['release_test_version']}",
+            "candidate_sha": str(row["engine_candidate_sha"]),
+        }
+        for row in lines
     }
     if args.github_env is not None:
         rows = {
             "ADAPTER_VERSION": version,
-            "ENGINE_TAG": str(engine["tag"]),
             "DBT_RELEASE_TEST_VERSION": str(dbt["release_test_version"]),
             "DBT_ADAPTER_RELEASE_TEST_VERSION": str(adapter["release_test_version"]),
-            **engine_values,
+            "ENGINE_PINS": " ".join(row["pin"] for row in engine_lines.values()),
         }
         _append_github_values(args.github_env, rows)
     if args.github_output is not None:
         _append_github_values(
             args.github_output,
-            {key.lower(): value for key, value in engine_values.items()},
+            {"engine_lines": json.dumps(engine_lines, sort_keys=True, separators=(",", ":"))},
         )
 
     print(
@@ -249,12 +270,9 @@ def main(argv: list[str] | None = None) -> int:
                 "ok": True,
                 "package": package,
                 "engine": {
-                    "version": engine["version"],
-                    "tag": engine["tag"],
-                    "release_state": release_state,
-                    "engine_candidate_sha": candidate_sha,
-                    "candidate_ready": candidate_ready,
-                    "resolved_tag_sha": resolved_engine_sha,
+                    "specifier": engine["specifier"],
+                    "lines": lines,
+                    "resolved_tag_shas": resolved_tags,
                 },
                 "dbt": dbt,
                 "dbt_adapter": adapter,
