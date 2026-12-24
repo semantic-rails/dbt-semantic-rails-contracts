@@ -112,12 +112,22 @@ elif mode in {"engine_0_4_shape", "engine_0_4_missing"}:
     # Engine 0.4 qualifies relations, leaves untyped columns without data_type,
     # and may list a column no definition names (required_by: []).
     resource = payload["semantic"]["packages"][0]["resources"][0]
-    resource["relation"] = "main." + resource["relation"]
+    # dbt builds version 1 of the customers model as customers_v1.
+    resource["relation"] = "main.customers_v1"
     for column in resource["columns"]:
         column.pop("data_type")
     resource["columns"][1]["required_by"] = []
     if mode == "engine_0_4_missing":
         resource["columns"].append({"name": "missing_engine_0_4_column", "required_by": []})
+elif mode.startswith("relation_"):
+    resource = payload["semantic"]["packages"][0]["resources"][0]
+    binding = payload["binding"]["packages"][0]["resources"][0]
+    resource["relation"] = "main.customers"
+    if mode != "relation_pinned":
+        del binding["dbt_alias"]
+    if mode == "relation_alias":
+        resource["relation"] = 'MAIN."Aliased_Customers"'
+        binding["dbt_model"] = "aliased_probe"
 elif mode != "valid":
     raise SystemExit(f"unknown contract mutation {mode}")
 print(json.dumps({"contract": payload}, sort_keys=True))
@@ -436,6 +446,9 @@ if [[ "${SKIP_EXPORT_TESTS:-false}" != "true" ]]; then
 fi
 run_success "engine 0.4 contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_shape)"
 run_failure "engine 0.4 contract shape drift" "DBT_COLUMN_MISSING" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_missing)"
+run_failure "package reads another table than dbt builds" "DBT_RELATION_MISMATCH" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_mismatch)"
+run_success "alias names the table the package reads" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_alias)"
+run_success "alias pinned in the binding wins" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_pinned)"
 run_success "single-package mapping-model contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, models: {customers: {dbt_model: customers, dbt_package: semantic_rails_contracts_integration_tests, dbt_version: 1, latest_version: 1, access: public, contract_enforced: true, columns: [{name: customer_id}]}}}}"
 run_success "single-package resources-only source contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: raw_customer_source, dbt_resource_type: source, dbt_source_name: app, dbt_source_table: raw_customers, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: customer_id}]}]}}"
 run_success "single-package resources-only snapshot contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: customer_seed_history, dbt_resource_type: snapshot, dbt_model: contract_seed_snapshot, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: seed_id}]}]}}"

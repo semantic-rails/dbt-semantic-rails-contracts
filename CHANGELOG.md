@@ -26,6 +26,11 @@ macros read the same payloads as before.
   contract can be compared with a fresh export with or without a warehouse.
 - Tests cover the 0.4 contract shape in the macros: schema-qualified relations,
   untyped columns and an empty `required_by`.
+- The assertion compares the table name in a schema-qualified `relation` with
+  the dbt alias, or a source's identifier. A model that builds another table
+  name than the package reads now fails with `DBT_RELATION_MISMATCH`: set
+  `alias` in dbt, or change `table:` in the package. A `dbt_alias`,
+  `dbt_identifier` or `dbt_relation_name` in the binding wins.
 - `ValidationReportV1` reports validator version 0.3.0.
 - CI checks the engine's metric portability corpus against the native dbt
   validation binding.

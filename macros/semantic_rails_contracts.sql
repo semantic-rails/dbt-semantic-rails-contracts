@@ -661,6 +661,23 @@
     {% endif %}
   {% endfor %}
 
+  {# A schema-qualified relation names the table the package reads. Compare its
+     table name only: schemas differ between dbt targets. Relation metadata
+     pinned in the binding wins. #}
+  {% set semantic_relation = model_contract.get('semantic_relation') or '' %}
+  {% if '.' in semantic_relation and relation_fields['alias'] is none and relation_fields['identifier'] is none and relation_fields['relation_name'] is none %}
+    {% set expected_table = semantic_relation.split('.')[-1].strip(' "`[]') %}
+    {% set actual_table = (node.get('identifier') or node.get('alias') or node.get('name')) | string %}
+    {% if expected_table | lower != actual_table | lower %}
+      {% if resource_type == 'source' %}
+        {% set detail = 'dbt source ' ~ dbt_model ~ ' points at ' ~ actual_table ~ '. Set identifier: ' ~ expected_table ~ ' on this source table' %}
+      {% else %}
+        {% set detail = 'dbt builds ' ~ actual_table ~ '. Set alias: ' ~ expected_table ~ ' on this ' ~ resource_type ~ (' version' if node.get('version') is not none else '') %}
+      {% endif %}
+      {% do issues.append(semantic_rails_issue('DBT_RELATION_MISMATCH', severity, package_id, semantic_model_id, 'The Semantic Rails package reads ' ~ semantic_relation ~ ', ' ~ detail ~ ', or change table: in the package.')) %}
+    {% endif %}
+  {% endif %}
+
   {% set config = node.get('config', {}) %}
   {% set contract_config = config.get('contract', {}) if config is mapping else {} %}
   {% set contract_enforced = contract_config.get('enforced', false) if contract_config is mapping else false %}

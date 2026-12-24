@@ -289,6 +289,10 @@ The macro checks the parts of dbt Mesh governance that matter for consumers:
 - `config.contract.enforced` is present when required
 - optional relation metadata checks can pin `alias`, `schema`, `database`,
   `identifier`, or `relation_name`
+- when the contract's `relation` is schema-qualified (engine 0.4 always writes
+  it so), its table name must match the dbt alias, or a source's identifier.
+  Case, quotes and the schema are ignored. A `dbt_alias`, `dbt_identifier` or
+  `dbt_relation_name` in the binding is checked instead
 - declared dbt columns include every Semantic Rails-required column
 - optional type checks can be exact, compatible, or ignored. `exact` compares
   type names after lowercasing. `compatible` also accepts common spellings of
@@ -451,7 +455,8 @@ The package emits stable error codes intended for CI parsing:
 - `DBT_MODEL_VERSION_MISMATCH`: expected dbt model version is not present
 - `DBT_LATEST_VERSION_MISMATCH`: dbt `latest_version` differs from the contract
 - `DBT_MODEL_ACCESS_MISMATCH`: dbt `access` differs from the contract
-- `DBT_RELATION_MISMATCH`: dbt relation metadata differs from the contract
+- `DBT_RELATION_MISMATCH`: dbt relation metadata differs from the contract, or
+  dbt builds another table name than the package's schema-qualified `relation`
 - `DBT_CONTRACT_NOT_ENFORCED`: dbt `config.contract.enforced` is not true
 - `DBT_COLUMN_MISSING`: a Semantic Rails-required column is absent from dbt metadata
 - `DBT_COLUMN_TYPE_MISMATCH`: optional type check failed

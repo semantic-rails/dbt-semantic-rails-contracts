@@ -24,6 +24,23 @@ models:
     versions:
       - v: 1
 
+  - name: aliased_probe
+    latest_version: 1
+    config:
+      access: public
+      materialized: table
+      contract:
+        enforced: true
+    columns:
+      - name: customer_id
+        data_type: integer
+      - name: customer_name
+        data_type: varchar
+    versions:
+      - v: 1
+        config:
+          alias: aliased_customers
+
   - name: warehouse_types_probe
     columns:
       - name: event_id
