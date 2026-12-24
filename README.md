@@ -115,6 +115,10 @@ line is `released` and each public engine tag resolves to its commit.
    or 0.4.x). That dependency is used only by this authoring helper; dbt parse
    and runtime remain engine-independent.
 
+   The exporter binds each semantic model to the dbt model with the same name.
+   For a 0.4 package whose `orders.yml` reads `table: fct_orders`, add
+   `--model-map orders=fct_orders`.
+
 3. Commit the generated file, then either check it with the runner (no copy in
    `dbt_project.yml` needed; see
    [One dbt project with a contract file](#one-dbt-project-with-a-contract-file)),
@@ -136,7 +140,12 @@ line is `released` and each public engine tag resolves to its commit.
            data_type: varchar
        versions:
          - v: 1
+           config:
+             alias: orders
    ```
+
+   dbt names version 1 of `orders` `orders_v1` by default. The alias keeps the
+   table name that the Semantic Rails package reads.
 
 5. Add the gate to CI after `dbt parse` or `dbt build`:
 
@@ -519,6 +528,19 @@ The main assertion macro is adapter-independent because it checks dbt graph
 metadata, not warehouse SQL. The optional `semantic_rails_required_columns` data
 test uses `adapter.get_columns_in_relation` and should be run in projects where
 your adapter supports relation column introspection.
+
+The assertion macro reads what the dbt project declares, not the data. It does
+not see:
+
+- a column that the SQL no longer returns while the YAML still lists it, when
+  the model's dbt contract is not enforced. Enforce it, or add the
+  `semantic_rails_required_columns` test, which reads the built table
+- a changed column type, unless you export with `--type-check compatible` or
+  `exact`; types come from the YAML `data_type`
+- a moved schema or database, unless the binding pins `dbt_schema` or
+  `dbt_database`; only the table name is compared by default
+- a change in the rows: duplicate keys, new nulls, another unit, currency, time
+  zone or filter, or renamed category values. Use dbt data tests for these
 
 This package does not prove that a dbt SQL model is semantically equivalent to
 the full Semantic Rails query runtime. It does not execute Semantic Rails
