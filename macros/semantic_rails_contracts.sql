@@ -668,7 +668,8 @@
   {% if '.' in semantic_relation and relation_fields['alias'] is none and relation_fields['identifier'] is none and relation_fields['relation_name'] is none %}
     {% set expected_table = semantic_relation.split('.')[-1].strip(' "`[]') %}
     {% set actual_table = (node.get('identifier') or node.get('alias') or node.get('name')) | string %}
-    {% if expected_table | lower != actual_table | lower %}
+    {% set pointer = semantic_rails_latest_version_pointer(node) if resource_type == 'model' else none %}
+    {% if expected_table | lower not in [actual_table | lower, (pointer or actual_table) | lower] %}
       {% if resource_type == 'source' %}
         {% set detail = 'dbt source table ' ~ node.get('name') ~ ' points at ' ~ actual_table ~ '. Set identifier: ' ~ expected_table ~ ' on this source table' %}
       {% else %}
@@ -723,6 +724,25 @@
   {% endif %}
 
   {{ return(issues) }}
+{% endmacro %}
+
+
+{# The unversioned name dbt keeps for a model's latest version, or none when dbt
+   builds no such pointer. dbt 1.12 has it off by default, dbt v2 on; the model's
+   config decides first, then the project flag. #}
+{% macro semantic_rails_latest_version_pointer(node) %}
+  {% set dbt_release = dbt_version.split('.')[:2] | map('int') | list %}
+  {% if dbt_release < [1, 12] or node.get('version') is none or (node.get('version') | string) != (node.get('latest_version') | string) %}
+    {{ return(none) }}
+  {% endif %}
+  {% set pointer = node.get('config', {}).get('latest_version_pointer') or {} %}
+  {% set enabled = namespace(value=dbt_release[0] >= 2) %}
+  {% for setting in [flags.LATEST_VERSION_POINTER_ENABLED_BY_DEFAULT, invocation_args_dict.get('latest_version_pointer_enabled_by_default'), pointer.get('enabled')] %}
+    {% if setting is boolean %}
+      {% set enabled.value = setting %}
+    {% endif %}
+  {% endfor %}
+  {{ return((generate_latest_version_pointer_alias(pointer.get('alias'), node) | trim) if enabled.value else none) }}
 {% endmacro %}
 
 

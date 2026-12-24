@@ -144,8 +144,9 @@ line is `released` and each public engine tag resolves to its commit.
              alias: orders
    ```
 
-   Without `alias`, dbt names the table of version 1 `orders_v1`, and your
-   package goes on reading `orders`.
+   Without `alias`, dbt 1.x names the table of version 1 `orders_v1`, and your
+   package goes on reading `orders`. On dbt v2 leave the alias out: dbt keeps
+   `orders` itself, as a pointer to the latest version.
 
 5. Add the gate to CI after `dbt parse` or `dbt build`:
 
@@ -316,6 +317,8 @@ The macro checks the parts of dbt Mesh governance that matter for consumers:
   `identifier`, or `relation_name`
 - when the contract's `relation` is schema-qualified (engine 0.4 always writes
   it so), its table name must match the dbt alias, or a source's identifier.
+  For a model's latest version, the name of dbt's latest version pointer also
+  matches when dbt builds one (on by default in dbt v2, off in dbt 1.12).
   Case, quotes, the schema and the database are ignored, because a CI target
   often builds into another schema. A `dbt_alias`, `dbt_identifier` or
   `dbt_relation_name` in the binding is checked instead: set one per

@@ -30,7 +30,8 @@ macros read the same payloads as before.
   the dbt alias, or a source's identifier. A model that builds another table
   name than the package reads now fails with `DBT_RELATION_MISMATCH`: set
   `alias` in dbt, or change `table:` in the package. A `dbt_alias`,
-  `dbt_identifier` or `dbt_relation_name` in the binding wins.
+  `dbt_identifier` or `dbt_relation_name` in the binding wins. The name of
+  dbt's latest version pointer matches too, when dbt builds one.
 - `export_semantic_rails_contract.py --check FILE` exits 1 with
   `CONTRACT_OUT_OF_DATE` when a committed contract and the package differ in
   models, table names or columns. It writes nothing.
