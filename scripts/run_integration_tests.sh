@@ -123,11 +123,16 @@ elif mode.startswith("relation_"):
     resource = payload["semantic"]["packages"][0]["resources"][0]
     binding = payload["binding"]["packages"][0]["resources"][0]
     resource["relation"] = "main.customers"
-    if mode != "relation_pinned":
-        del binding["dbt_alias"]
-    if mode == "relation_alias":
+    del binding["dbt_alias"]
+    if mode == "relation_source":
+        payload["binding"]["packages"][0]["policy"].update(require_model_contract=False, require_model_version=False)
+        binding.clear()
+        binding.update(semantic_model_id="customers", dbt_resource_type="source", dbt_source_name="app", dbt_source_table="raw_customers")
+    elif mode != "relation_mismatch":
         resource["relation"] = 'MAIN."Aliased_Customers"'
         binding["dbt_model"] = "aliased_probe"
+    if mode == "relation_prefix":
+        binding["dbt_alias"] = "ci_aliased_customers"
 elif mode != "valid":
     raise SystemExit(f"unknown contract mutation {mode}")
 print(json.dumps({"contract": payload}, sort_keys=True))
@@ -448,7 +453,10 @@ run_success "engine 0.4 contract shape" "${DBT[@]}" run-operation semantic_rails
 run_failure "engine 0.4 contract shape drift" "DBT_COLUMN_MISSING" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_missing)"
 run_failure "package reads another table than dbt builds" "DBT_RELATION_MISMATCH" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_mismatch)"
 run_success "alias names the table the package reads" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_alias)"
-run_success "alias pinned in the binding wins" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_pinned)"
+run_success "a CI target may build into another schema" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --target ci --args "$(contract_args relation_alias)"
+run_failure "prefixed table name" "DBT_RELATION_MISMATCH" env ALIASED_PROBE_PREFIX=ci_ "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_alias)"
+run_success "prefixed table name with its alias in the binding" env ALIASED_PROBE_PREFIX=ci_ "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_prefix)"
+run_failure "package reads another table than the dbt source" "DBT_RELATION_MISMATCH" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_source)"
 run_success "single-package mapping-model contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, models: {customers: {dbt_model: customers, dbt_package: semantic_rails_contracts_integration_tests, dbt_version: 1, latest_version: 1, access: public, contract_enforced: true, columns: [{name: customer_id}]}}}}"
 run_success "single-package resources-only source contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: raw_customer_source, dbt_resource_type: source, dbt_source_name: app, dbt_source_table: raw_customers, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: customer_id}]}]}}"
 run_success "single-package resources-only snapshot contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: customer_seed_history, dbt_resource_type: snapshot, dbt_model: contract_seed_snapshot, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: seed_id}]}]}}"

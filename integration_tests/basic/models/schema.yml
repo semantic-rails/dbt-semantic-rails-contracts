@@ -39,7 +39,7 @@ models:
     versions:
       - v: 1
         config:
-          alias: aliased_customers
+          alias: "{{ env_var('ALIASED_PROBE_PREFIX', '') }}aliased_customers"
 
   - name: warehouse_types_probe
     columns:

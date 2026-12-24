@@ -144,8 +144,8 @@ line is `released` and each public engine tag resolves to its commit.
              alias: orders
    ```
 
-   dbt names version 1 of `orders` `orders_v1` by default. The alias keeps the
-   table name that the Semantic Rails package reads.
+   Without `alias`, dbt names the table of version 1 `orders_v1`, and your
+   package goes on reading `orders`.
 
 5. Add the gate to CI after `dbt parse` or `dbt build`:
 
@@ -300,8 +300,10 @@ The macro checks the parts of dbt Mesh governance that matter for consumers:
   `identifier`, or `relation_name`
 - when the contract's `relation` is schema-qualified (engine 0.4 always writes
   it so), its table name must match the dbt alias, or a source's identifier.
-  Case, quotes and the schema are ignored. A `dbt_alias`, `dbt_identifier` or
-  `dbt_relation_name` in the binding is checked instead
+  Case, quotes, the schema and the database are ignored, because a CI target
+  often builds into another schema. A `dbt_alias`, `dbt_identifier` or
+  `dbt_relation_name` in the binding is checked instead: set one per
+  resource when CI adds a prefix to table names
 - declared dbt columns include every Semantic Rails-required column
 - optional type checks can be exact, compatible, or ignored. `exact` compares
   type names after lowercasing. `compatible` also accepts common spellings of

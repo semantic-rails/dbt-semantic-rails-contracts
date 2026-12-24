@@ -670,7 +670,7 @@
     {% set actual_table = (node.get('identifier') or node.get('alias') or node.get('name')) | string %}
     {% if expected_table | lower != actual_table | lower %}
       {% if resource_type == 'source' %}
-        {% set detail = 'dbt source ' ~ dbt_model ~ ' points at ' ~ actual_table ~ '. Set identifier: ' ~ expected_table ~ ' on this source table' %}
+        {% set detail = 'dbt source table ' ~ node.get('name') ~ ' points at ' ~ actual_table ~ '. Set identifier: ' ~ expected_table ~ ' on this source table' %}
       {% else %}
         {% set detail = 'dbt builds ' ~ actual_table ~ '. Set alias: ' ~ expected_table ~ ' on this ' ~ resource_type ~ (' version' if node.get('version') is not none else '') %}
       {% endif %}
