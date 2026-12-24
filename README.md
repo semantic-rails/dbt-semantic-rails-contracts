@@ -153,6 +153,20 @@ line is `released` and each public engine tag resolves to its commit.
    dbt run-operation semantic_rails_assert_contracts
    ```
 
+   Beside it, check that the committed contract still fits the package. This
+   step needs Python 3.11+ and the engine:
+
+   ```shell
+   python dbt_packages/semantic_rails_contracts/scripts/export_semantic_rails_contract.py \
+     /path/to/semantic_rails_package \
+     --check semantic_rails_contract.yml
+   ```
+
+   Point `--check` at `dbt_project.yml` if the contract is under `vars` there.
+   It writes nothing and exits 1 with `CONTRACT_OUT_OF_DATE` when models, table
+   names or columns differ. Types, descriptions and comments don't count. If
+   you exported with `--include-model`, pass the same options here.
+
 ## Contract Shape
 
 Add the exported payload under `vars` in `dbt_project.yml` or pass it to
@@ -265,6 +279,8 @@ The exporter supports:
 - model-only governance export with `--dbt-version`, `--latest-version`,
   `--access`, `--contract-enforced`, and `--require-model-version`
 - `--physical-types false` to export from the package files alone
+- `--check FILE` to compare a committed contract with the package instead of
+  writing one
 
 ### Engine 0.3 and 0.4
 
@@ -473,6 +489,10 @@ The package emits stable error codes intended for CI parsing:
 - `DBT_COLUMN_TYPE_MISMATCH`: optional type check failed
 - `DBT_COLUMN_EXTRA`: `allow_extra_columns: false` and dbt declares an unlisted column
 
+The exporter's `--check` prints one more:
+
+- `CONTRACT_OUT_OF_DATE`: the committed contract and the package differ in models, table names or columns
+
 ## Verification
 
 The package repository contains a self-contained dbt integration project:
@@ -537,12 +557,19 @@ not see:
 - a column that the SQL no longer returns while the YAML still lists it, when
   the model's dbt contract is not enforced. Enforce it, or add the
   `semantic_rails_required_columns` test, which reads the built table
-- a changed column type, unless you export with `--type-check compatible` or
-  `exact`; types come from the YAML `data_type`
+- a changed type or fewer decimals, even in SQL and YAML together, unless you
+  export with `--type-check exact`, which also stops a harmless wider type
 - a moved schema or database, unless the binding pins `dbt_schema` or
   `dbt_database`; only the table name is compared by default
-- a change in the rows: duplicate keys, new nulls, another unit, currency, time
-  zone or filter, or renamed category values. Use dbt data tests for these
+- a change that keeps names and types: another definition, filter, unit or
+  source of a value, duplicate keys or new nulls
+
+Use dbt data tests for the last group, for example a singular test that compares
+a total with its source:
+
+```sql
+select 1 where (select sum(amount) from {{ ref('orders') }}) is distinct from (select sum(amount) from {{ source('shop', 'orders') }})
+```
 
 This package does not prove that a dbt SQL model is semantically equivalent to
 the full Semantic Rails query runtime. It does not execute Semantic Rails

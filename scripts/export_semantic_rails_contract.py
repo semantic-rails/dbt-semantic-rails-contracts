@@ -236,6 +236,54 @@ def build_contract(
     return payload
 
 
+def contract_resources(payload: Any) -> dict[str, dict[str, tuple[str, dict[str, str]]]]:
+    """Per package and semantic model: its relation and its columns, keyed by lowercase name."""
+    return {
+        package["package_id"]: {
+            resource["semantic_model_id"]: (
+                str(resource.get("relation") or ""),
+                {column["name"].lower(): column["name"] for column in resource["columns"]},
+            )
+            for resource in package["resources"]
+        }
+        for package in payload["semantic"]["packages"]
+    }
+
+
+def out_of_date(args: argparse.Namespace) -> list[str]:
+    """What the committed contract no longer shares with the package files, one line each."""
+    path = Path(args.check).expanduser()
+    try:
+        committed = yaml.safe_load(path.read_text(encoding="utf-8"))
+        committed = committed.get("vars", committed)
+        contract = contract_resources(committed.get("semantic_rails_contracts", committed))
+    except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError) as exc:
+        raise SystemExit(f"{path} holds no readable composed Semantic Rails contract: {exc!r}") from exc
+    include = set(args.include_model or [])
+    payload = load_semantic_contract(Path(args.semantic_package).expanduser().resolve(), physical_types=False)
+    lines: list[str] = []
+    for package_id, models in contract_resources(selected_semantic_contract(payload, include)).items():
+        if package_id not in contract:
+            lines.append(f"{package_id}: the contract doesn't have this package")
+            continue
+        committed_models = {k: v for k, v in contract[package_id].items() if not include or k in include}
+        for model in sorted(models.keys() | committed_models.keys()):
+            if model not in committed_models:
+                lines.append(f"{model}: the package has this model, the contract doesn't have it")
+                continue
+            if model not in models:
+                lines.append(f"{model}: the contract has this model, the package doesn't have it")
+                continue
+            (relation, columns), (old_relation, old_columns) = models[model], committed_models[model]
+            if relation.lower() != old_relation.lower():
+                lines.append(f"{model}: the package reads table {relation}, the contract has {old_relation}")
+            for key in sorted(columns.keys() - old_columns.keys()):
+                lines.append(f"{model}: the package reads column {columns[key]}, the contract doesn't have it")
+            for key in sorted(old_columns.keys() - columns.keys()):
+                lines.append(f"{model}: the contract has column {old_columns[key]}, the package doesn't read it")
+    return lines
+
+
 def bool_arg(value: str) -> bool:
     return value.lower() in {"1", "true", "yes", "on"}
 
@@ -244,6 +292,14 @@ def parser() -> argparse.ArgumentParser:
     value = argparse.ArgumentParser(description=__doc__)
     value.add_argument("semantic_package", help="Semantic Rails package directory or single-file package")
     value.add_argument("--output", "-o", help="Write YAML to this path instead of stdout")
+    value.add_argument(
+        "--check",
+        metavar="FILE",
+        help=(
+            "Write nothing; exit 1 when the contract in FILE (an exported contract, or a dbt_project.yml "
+            "with vars.semantic_rails_contracts) no longer has the package's models, tables and columns"
+        ),
+    )
     value.add_argument(
         "--dbt-package",
         default="",
@@ -299,6 +355,14 @@ def main(argv: list[str]) -> int:
     args = parser().parse_args(argv)
     if yaml is None:
         raise SystemExit("PyYAML is required. Install requirements-dev.txt or run with uv.")
+    if args.check:
+        if args.output:
+            raise SystemExit("--check writes nothing; drop --output")
+        lines = out_of_date(args)
+        for line in lines:
+            print(f"CONTRACT_OUT_OF_DATE {line}")
+        print("Export the contract again and commit it." if lines else f"{args.check} is up to date.")
+        return 1 if lines else 0
     payload = build_contract(args)
     text = yaml.safe_dump(payload, sort_keys=False)
     if args.output:

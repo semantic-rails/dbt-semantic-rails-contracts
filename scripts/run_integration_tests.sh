@@ -181,6 +181,47 @@ if grep -q "name: SUM\\|name: DATE_TRUNC\\|name: month\\|name: COUNT\\|name: act
   echo "Exporter leaked SQL function names or literals into required columns." >&2
   exit 1
 fi
+CHECK_DIR="${PROJECT_DIR}/target/contract_check"
+rm -rf "${CHECK_DIR}"
+"${PYTHON[@]}" - "${EXPORT_FIXTURE}" "${EXPORT_OUTPUT}" "${CHECK_DIR}" <<'PY'
+import shutil
+import sys
+from pathlib import Path
+
+import yaml
+
+fixture, exported, folder = map(Path, sys.argv[1:])
+for name in ("reworded", "column_added"):
+    shutil.copytree(fixture, folder / name)
+
+
+def edit(package, *options):
+    path = folder / package / "models/customers.yml"
+    text = path.read_text(encoding="utf-8")
+    old, new = next(pair for pair in options if pair[0] in text)
+    path.write_text("# A comment.\n" + text.replace(old, new, 1), encoding="utf-8")
+
+
+edit("reworded", ("Minimal Semantic Rails fixture", "Reworded fixture"))
+# Engine 0.4 lists dimensions, engine 0.3 maps them.
+edit(
+    "column_added",
+    ("dimensions: [customer_name]", "dimensions: [customer_name, customer_region]"),
+    ("  dimensions:\n", "  dimensions:\n    customer_region:\n      kind: categorical\n"),
+)
+contract = yaml.safe_load(exported.read_text(encoding="utf-8"))
+project = {"name": "any", "vars": {"semantic_rails_contracts": contract}}
+(folder / "dbt_project.yml").write_text(yaml.safe_dump(project), encoding="utf-8")
+customers = next(r for r in contract["semantic"]["packages"][0]["resources"] if r["semantic_model_id"] == "customers")
+customers["columns"] = [column for column in customers["columns"] if column["name"] != "customer_name"]
+(folder / "column_removed.yml").write_text(yaml.safe_dump(contract), encoding="utf-8")
+PY
+CHECK=("${PYTHON[@]}" "${ROOT_DIR}/scripts/export_semantic_rails_contract.py")
+run_success "contract check, unchanged" "${CHECK[@]}" "${EXPORT_FIXTURE}" --check "${EXPORT_OUTPUT}"
+run_success "contract check, unchanged in dbt_project.yml" "${CHECK[@]}" "${EXPORT_FIXTURE}" --check "${CHECK_DIR}/dbt_project.yml"
+run_success "contract check, package reworded" "${CHECK[@]}" "${CHECK_DIR}/reworded" --check "${EXPORT_OUTPUT}"
+run_failure "contract check, column added to the package" "CONTRACT_OUT_OF_DATE customers: the package reads column customer_region" "${CHECK[@]}" "${CHECK_DIR}/column_added" --check "${EXPORT_OUTPUT}"
+run_failure "contract check, column removed from the contract" "CONTRACT_OUT_OF_DATE customers: the package reads column customer_name" "${CHECK[@]}" "${EXPORT_FIXTURE}" --check "${CHECK_DIR}/column_removed.yml"
 run_success "engine export contains only physical fixture columns" "${PYTHON[@]}" - "${EXPORT_OUTPUT}" <<'PY'
 import sys
 
