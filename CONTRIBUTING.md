@@ -23,7 +23,7 @@ uv run --no-project --python 3.12 --with-requirements requirements-dev.txt bash 
 Run the checks relevant to your change during development. To test both
 engine lines, run the command above once with each exact engine pin from
 `compatibility.json` added before `bash`, for example
-`--with semantic-rails==0.4.2`. CI verifies both lines and the runtime alone.
+`--with semantic-rails==0.4.3`. CI verifies both lines and the runtime alone.
 Release qualification requires the exact engine artifact for each line.
 
 Each engine line has its own fixtures under `integration_tests/engine_<line>/`,
