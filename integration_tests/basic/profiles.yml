@@ -5,3 +5,8 @@ semantic_rails_contracts_integration_tests:
       type: duckdb
       path: target/integration.duckdb
       threads: 4
+    ci:
+      type: duckdb
+      path: target/integration.duckdb
+      schema: ci_build
+      threads: 4

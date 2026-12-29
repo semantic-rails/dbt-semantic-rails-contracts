@@ -10,7 +10,7 @@ macros read the same payloads as before.
 - Supports Semantic Rails engine 0.3.x and 0.4.x side by side. The export helper
   needs `semantic-rails>=0.3,<0.5`; dbt runtime still needs no engine.
 - `compatibility.json` is manifest version 2: `engine.lines` declares each
-  supported line's range, exact release-test version (0.3.8 and 0.4.2), tag,
+  supported line's range, exact release-test version (0.3.8 and 0.4.3), tag,
   approved commit and `release_state`. CI tests every line at its exact pin
   from PyPI, with minimum and latest dbt, and the release workflow tests the
   source archive against each line's wheel. Release provenance is version 2 and
@@ -26,6 +26,15 @@ macros read the same payloads as before.
   contract can be compared with a fresh export with or without a warehouse.
 - Tests cover the 0.4 contract shape in the macros: schema-qualified relations,
   untyped columns and an empty `required_by`.
+- The assertion compares the table name in a schema-qualified `relation` with
+  the dbt alias, or a source's identifier. A model that builds another table
+  name than the package reads now fails with `DBT_RELATION_MISMATCH`: set
+  `alias` in dbt, or change `table:` in the package. A `dbt_alias`,
+  `dbt_identifier` or `dbt_relation_name` in the binding wins. The name of
+  dbt's latest version pointer matches too, when dbt builds one.
+- `export_semantic_rails_contract.py --check FILE` exits 1 with
+  `CONTRACT_OUT_OF_DATE` when a committed contract and the package differ in
+  models, table names or columns. It writes nothing.
 - `ValidationReportV1` reports validator version 0.3.0.
 - CI checks the engine's metric portability corpus against the native dbt
   validation binding.

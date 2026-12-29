@@ -4,6 +4,7 @@
 # ///
 """Exercise the package through the dbt v2 CLI and its bundled DuckDB adapter."""
 
+import copy
 import json
 import re
 import shutil
@@ -40,6 +41,13 @@ def check_project(project: Path) -> None:
     dbt(*operation)  # Project vars cover a model, source, seed and snapshot.
     contract = yaml.safe_load((FIXTURES / "contracts/golden_composed_v1.yml").read_text())
     dbt(*operation, "--args", json.dumps({"contract": contract}))
+    # dbt v2 builds customers_v1 and keeps customers as a pointer to the latest version.
+    renamed = copy.deepcopy(contract)
+    del renamed["binding"]["packages"][0]["resources"][0]["dbt_alias"]
+    renamed["semantic"]["packages"][0]["resources"][0]["relation"] = "main.customers"
+    dbt(*operation, "--args", json.dumps({"contract": renamed}))
+    renamed["semantic"]["packages"][0]["resources"][0]["relation"] = "main.other_customers"
+    dbt(*operation, "--args", json.dumps({"contract": renamed}), expect_error="DBT_RELATION_MISMATCH")
     columns = contract["semantic"]["packages"][0]["resources"][0]["columns"]
     columns.append({"name": "missing_v2_column", "required_by": []})
     drift = json.dumps({"contract": contract})

@@ -112,12 +112,27 @@ elif mode in {"engine_0_4_shape", "engine_0_4_missing"}:
     # Engine 0.4 qualifies relations, leaves untyped columns without data_type,
     # and may list a column no definition names (required_by: []).
     resource = payload["semantic"]["packages"][0]["resources"][0]
-    resource["relation"] = "main." + resource["relation"]
+    # dbt builds version 1 of the customers model as customers_v1.
+    resource["relation"] = "main.customers_v1"
     for column in resource["columns"]:
         column.pop("data_type")
     resource["columns"][1]["required_by"] = []
     if mode == "engine_0_4_missing":
         resource["columns"].append({"name": "missing_engine_0_4_column", "required_by": []})
+elif mode.startswith("relation_"):
+    resource = payload["semantic"]["packages"][0]["resources"][0]
+    binding = payload["binding"]["packages"][0]["resources"][0]
+    resource["relation"] = "main.customers"
+    del binding["dbt_alias"]
+    if mode == "relation_source":
+        payload["binding"]["packages"][0]["policy"].update(require_model_contract=False, require_model_version=False)
+        binding.clear()
+        binding.update(semantic_model_id="customers", dbt_resource_type="source", dbt_source_name="app", dbt_source_table="raw_customers")
+    elif mode != "relation_mismatch":
+        resource["relation"] = 'MAIN."Aliased_Customers"'
+        binding["dbt_model"] = "aliased_probe"
+    if mode == "relation_prefix":
+        binding["dbt_alias"] = "ci_aliased_customers"
 elif mode != "valid":
     raise SystemExit(f"unknown contract mutation {mode}")
 print(json.dumps({"contract": payload}, sort_keys=True))
@@ -166,6 +181,47 @@ if grep -q "name: SUM\\|name: DATE_TRUNC\\|name: month\\|name: COUNT\\|name: act
   echo "Exporter leaked SQL function names or literals into required columns." >&2
   exit 1
 fi
+CHECK_DIR="${PROJECT_DIR}/target/contract_check"
+rm -rf "${CHECK_DIR}"
+"${PYTHON[@]}" - "${EXPORT_FIXTURE}" "${EXPORT_OUTPUT}" "${CHECK_DIR}" <<'PY'
+import shutil
+import sys
+from pathlib import Path
+
+import yaml
+
+fixture, exported, folder = map(Path, sys.argv[1:])
+for name in ("reworded", "column_added"):
+    shutil.copytree(fixture, folder / name)
+
+
+def edit(package, *options):
+    path = folder / package / "models/customers.yml"
+    text = path.read_text(encoding="utf-8")
+    old, new = next(pair for pair in options if pair[0] in text)
+    path.write_text("# A comment.\n" + text.replace(old, new, 1), encoding="utf-8")
+
+
+edit("reworded", ("Minimal Semantic Rails fixture", "Reworded fixture"))
+# Engine 0.4 lists dimensions, engine 0.3 maps them.
+edit(
+    "column_added",
+    ("dimensions: [customer_name]", "dimensions: [customer_name, customer_region]"),
+    ("  dimensions:\n", "  dimensions:\n    customer_region:\n      kind: categorical\n"),
+)
+contract = yaml.safe_load(exported.read_text(encoding="utf-8"))
+project = {"name": "any", "vars": {"semantic_rails_contracts": contract}}
+(folder / "dbt_project.yml").write_text(yaml.safe_dump(project), encoding="utf-8")
+customers = next(r for r in contract["semantic"]["packages"][0]["resources"] if r["semantic_model_id"] == "customers")
+customers["columns"] = [column for column in customers["columns"] if column["name"] != "customer_name"]
+(folder / "column_removed.yml").write_text(yaml.safe_dump(contract), encoding="utf-8")
+PY
+CHECK=("${PYTHON[@]}" "${ROOT_DIR}/scripts/export_semantic_rails_contract.py")
+run_success "contract check, unchanged" "${CHECK[@]}" "${EXPORT_FIXTURE}" --check "${EXPORT_OUTPUT}"
+run_success "contract check, unchanged in dbt_project.yml" "${CHECK[@]}" "${EXPORT_FIXTURE}" --check "${CHECK_DIR}/dbt_project.yml"
+run_success "contract check, package reworded" "${CHECK[@]}" "${CHECK_DIR}/reworded" --check "${EXPORT_OUTPUT}"
+run_failure "contract check, column added to the package" "CONTRACT_OUT_OF_DATE customers: the package reads column customer_region" "${CHECK[@]}" "${CHECK_DIR}/column_added" --check "${EXPORT_OUTPUT}"
+run_failure "contract check, column removed from the contract" "CONTRACT_OUT_OF_DATE customers: the package reads column customer_name" "${CHECK[@]}" "${EXPORT_FIXTURE}" --check "${CHECK_DIR}/column_removed.yml"
 run_success "engine export contains only physical fixture columns" "${PYTHON[@]}" - "${EXPORT_OUTPUT}" <<'PY'
 import sys
 
@@ -436,6 +492,12 @@ if [[ "${SKIP_EXPORT_TESTS:-false}" != "true" ]]; then
 fi
 run_success "engine 0.4 contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_shape)"
 run_failure "engine 0.4 contract shape drift" "DBT_COLUMN_MISSING" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args engine_0_4_missing)"
+run_failure "package reads another table than dbt builds" "DBT_RELATION_MISMATCH" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_mismatch)"
+run_success "alias names the table the package reads" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_alias)"
+run_success "a CI target may build into another schema" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --target ci --args "$(contract_args relation_alias)"
+run_failure "prefixed table name" "DBT_RELATION_MISMATCH" env ALIASED_PROBE_PREFIX=ci_ "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_alias)"
+run_success "prefixed table name with its alias in the binding" env ALIASED_PROBE_PREFIX=ci_ "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_prefix)"
+run_failure "package reads another table than the dbt source" "DBT_RELATION_MISMATCH" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "$(contract_args relation_source)"
 run_success "single-package mapping-model contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, models: {customers: {dbt_model: customers, dbt_package: semantic_rails_contracts_integration_tests, dbt_version: 1, latest_version: 1, access: public, contract_enforced: true, columns: [{name: customer_id}]}}}}"
 run_success "single-package resources-only source contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: raw_customer_source, dbt_resource_type: source, dbt_source_name: app, dbt_source_table: raw_customers, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: customer_id}]}]}}"
 run_success "single-package resources-only snapshot contract shape" "${DBT[@]}" run-operation semantic_rails_assert_contracts --profiles-dir . --args "{contract: {package_id: semantic_fixture, resources: [{semantic_model_id: customer_seed_history, dbt_resource_type: snapshot, dbt_model: contract_seed_snapshot, dbt_package: semantic_rails_contracts_integration_tests, columns: [{name: seed_id}]}]}}"

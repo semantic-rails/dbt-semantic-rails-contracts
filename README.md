@@ -77,7 +77,7 @@ and, for each engine line, a minimum-dbt lane (Python 3.11, dbt 1.11.2) and a
 latest-dbt lane (Python 3.12). Additional minimum-dbt jobs test the oldest
 supported engine versions, 0.3.0 and 0.4.0. The other jobs install the exact
 release-test version `compatibility.json` pins for its line, today
-`semantic-rails==0.3.8` and `semantic-rails==0.4.2` from PyPI, with no source
+`semantic-rails==0.3.8` and `semantic-rails==0.4.3` from PyPI, with no source
 fallback. While a line's `release_state` is `candidate`, its lanes build and
 test only that line's exact approved `engine_candidate_sha`; maintainers change
 it to `released` once that commit is tagged and published. A weekly advisory
@@ -115,6 +115,10 @@ line is `released` and each public engine tag resolves to its commit.
    or 0.4.x). That dependency is used only by this authoring helper; dbt parse
    and runtime remain engine-independent.
 
+   The exporter binds each semantic model to the dbt model with the same name.
+   For a 0.4 package whose `orders.yml` reads `table: fct_orders`, add
+   `--model-map orders=fct_orders`.
+
 3. Commit the generated file, then either check it with the runner (no copy in
    `dbt_project.yml` needed; see
    [One dbt project with a contract file](#one-dbt-project-with-a-contract-file)),
@@ -136,13 +140,33 @@ line is `released` and each public engine tag resolves to its commit.
            data_type: varchar
        versions:
          - v: 1
+           config:
+             alias: orders
    ```
+
+   Without `alias`, dbt 1.x names the table of version 1 `orders_v1`, and your
+   package goes on reading `orders`. On dbt v2 leave the alias out: dbt keeps
+   `orders` itself, as a pointer to the latest version.
 
 5. Add the gate to CI after `dbt parse` or `dbt build`:
 
    ```shell
    dbt run-operation semantic_rails_assert_contracts
    ```
+
+   Beside it, check that the committed contract still fits the package. This
+   step needs Python 3.11+ and the engine:
+
+   ```shell
+   python dbt_packages/semantic_rails_contracts/scripts/export_semantic_rails_contract.py \
+     /path/to/semantic_rails_package \
+     --check semantic_rails_contract.yml
+   ```
+
+   Point `--check` at `dbt_project.yml` if the contract is under `vars` there.
+   It writes nothing and exits 1 with `CONTRACT_OUT_OF_DATE` when models, table
+   names or columns differ. Types, descriptions and comments don't count. If
+   you exported with `--include-model`, pass the same options here.
 
 ## Contract Shape
 
@@ -256,6 +280,8 @@ The exporter supports:
 - model-only governance export with `--dbt-version`, `--latest-version`,
   `--access`, `--contract-enforced`, and `--require-model-version`
 - `--physical-types false` to export from the package files alone
+- `--check FILE` to compare a committed contract with the package instead of
+  writing one
 
 ### Engine 0.3 and 0.4
 
@@ -289,6 +315,14 @@ The macro checks the parts of dbt Mesh governance that matter for consumers:
 - `config.contract.enforced` is present when required
 - optional relation metadata checks can pin `alias`, `schema`, `database`,
   `identifier`, or `relation_name`
+- when the contract's `relation` is schema-qualified (engine 0.4 always writes
+  it so), its table name must match the dbt alias, or a source's identifier.
+  For a model's latest version, the name of dbt's latest version pointer also
+  matches when dbt builds one (on by default in dbt v2, off in dbt 1.12).
+  Case, quotes, the schema and the database are ignored, because a CI target
+  often builds into another schema. A `dbt_alias`, `dbt_identifier` or
+  `dbt_relation_name` in the binding is checked instead: set one per
+  resource when CI adds a prefix to table names
 - declared dbt columns include every Semantic Rails-required column
 - optional type checks can be exact, compatible, or ignored. `exact` compares
   type names after lowercasing. `compatible` also accepts common spellings of
@@ -451,11 +485,16 @@ The package emits stable error codes intended for CI parsing:
 - `DBT_MODEL_VERSION_MISMATCH`: expected dbt model version is not present
 - `DBT_LATEST_VERSION_MISMATCH`: dbt `latest_version` differs from the contract
 - `DBT_MODEL_ACCESS_MISMATCH`: dbt `access` differs from the contract
-- `DBT_RELATION_MISMATCH`: dbt relation metadata differs from the contract
+- `DBT_RELATION_MISMATCH`: dbt relation metadata differs from the contract, or
+  dbt builds another table name than the package's schema-qualified `relation`
 - `DBT_CONTRACT_NOT_ENFORCED`: dbt `config.contract.enforced` is not true
 - `DBT_COLUMN_MISSING`: a Semantic Rails-required column is absent from dbt metadata
 - `DBT_COLUMN_TYPE_MISMATCH`: optional type check failed
 - `DBT_COLUMN_EXTRA`: `allow_extra_columns: false` and dbt declares an unlisted column
+
+The exporter's `--check` prints one more:
+
+- `CONTRACT_OUT_OF_DATE`: the committed contract and the package differ in models, table names or columns
 
 ## Verification
 
@@ -514,6 +553,26 @@ The main assertion macro is adapter-independent because it checks dbt graph
 metadata, not warehouse SQL. The optional `semantic_rails_required_columns` data
 test uses `adapter.get_columns_in_relation` and should be run in projects where
 your adapter supports relation column introspection.
+
+The assertion macro reads what the dbt project declares, not the data. It does
+not see:
+
+- a column that the SQL no longer returns while the YAML still lists it, when
+  the model's dbt contract is not enforced. Enforce it, or add the
+  `semantic_rails_required_columns` test, which reads the built table
+- a changed type or fewer decimals, even in SQL and YAML together, unless you
+  export with `--type-check exact`, which also stops a harmless wider type
+- a moved schema or database, unless the binding pins `dbt_schema` or
+  `dbt_database`; only the table name is compared by default
+- a change that keeps names and types: another definition, filter, unit or
+  source of a value, duplicate keys or new nulls
+
+Use dbt data tests for the last group, for example a singular test that compares
+a total with its source:
+
+```sql
+select 1 where (select sum(amount) from {{ ref('orders') }}) is distinct from (select sum(amount) from {{ source('shop', 'orders') }})
+```
 
 This package does not prove that a dbt SQL model is semantically equivalent to
 the full Semantic Rails query runtime. It does not execute Semantic Rails
