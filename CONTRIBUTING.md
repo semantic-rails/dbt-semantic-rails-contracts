@@ -63,9 +63,9 @@ operation checks the same error in the JSON validation report.
   `release_state`; the CI matrix and the release workflow test every line.
 - Qualify an immutable engine commit, release the engine first, and require the
   engine tag to resolve to that approved commit before tagging this adapter.
-- Keep `engine.release_state` at `candidate` while CI builds the approved
-  commit, then change it to `released` only after the matching PyPI artifact is
-  available. Released mode never falls back to source.
+- Keep each engine line's `release_state` at `candidate` while CI builds the
+  approved commit, then change it to `released` only after the matching PyPI
+  artifact is available. Released mode never falls back to source.
 
 The engine-backed conformance lane (skipped only in the Python 3.10 runtime
 lane) exports the authored package in
