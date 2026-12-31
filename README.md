@@ -59,10 +59,12 @@ When the `v0.3.0` tag and GitHub Release exist, pin `revision: "v0.3.0"`.
 
 ## Quickstart
 
-Supported dbt version: `>=1.11.2, <2.0.0`. CI verifies the minimum supported
-dbt Core release and the newest compatible 1.x release with DuckDB. The
-dbt-native macro/runtime surface supports Python 3.10+. The optional exporter
-uses the engine's public producer API and therefore requires Python 3.11+.
+Supported dbt version: dbt Core 1.11.2 or later in the 1.x line
+(`>=1.11.2, <2.0.0`). dbt v2 is smoke-tested only and is not in the supported
+range yet. CI verifies the minimum supported dbt Core release and the newest
+compatible 1.x release with DuckDB. The dbt-native macro/runtime surface
+supports Python 3.10+. The optional exporter uses the engine's public producer
+API and therefore requires Python 3.11+.
 
 CI also runs a separate dbt v2 (Fusion) smoke test with the bundled DuckDB
 adapter. It checks package installation, parsing, a model build, the column
@@ -145,8 +147,9 @@ line is `released` and each public engine tag resolves to its commit.
    ```
 
    Without `alias`, dbt 1.x names the table of version 1 `orders_v1`, and your
-   package goes on reading `orders`. On dbt v2 leave the alias out: dbt keeps
-   `orders` itself, as a pointer to the latest version.
+   package goes on reading `orders`. On dbt v2, which is smoke-tested only,
+   leave the alias out: dbt keeps `orders` itself, as a pointer to the latest
+   version.
 
 5. Add the gate to CI after `dbt parse` or `dbt build`:
 
@@ -186,7 +189,9 @@ binding and dbt graph enforcement:
 
 The installed engine package and its checksummed GitHub Release assets are
 authoritative for engine-owned contracts. The `semantic-rails.com/schemas/`
-URLs are public mirrors of those exact released bytes. This repository resolves
+addresses are canonical identifiers, not download links: get the files from the
+engine's [GitHub Releases](https://github.com/semantic-rails/semantic-rails/releases)
+or from its wheel, in `semantic_rails/contracts/`. This repository resolves
 composed schemas locally in CI and releases its adapter-owned schemas alongside
 its compatibility and provenance manifests.
 
@@ -197,7 +202,7 @@ vars:
     semantic:
       producer:
         name: semantic-rails
-        version: 0.2.0
+        version: 0.4.3
       packages:
         - package_id: jaffle_shop
           namespace: jaffle
@@ -205,12 +210,12 @@ vars:
           semantic_hash: "sha256:..."
           resources:
             - semantic_model_id: orders
-              relation: orders
+              relation: jaffle.orders
               columns:
                 - name: order_id
-                  required_by: ["entity.order"]
+                  required_by: ["key:order"]
                 - name: ordered_at
-                  required_by: ["time.ordered_at"]
+                  required_by: ["clock:ordered_at"]
     binding:
       kind: dbt
       binding_version: 1
@@ -229,6 +234,7 @@ vars:
               dbt_version: 1
               latest_version: 1
               access: public
+              dbt_alias: orders
               contract_enforced: true
 ```
 
@@ -513,14 +519,6 @@ source, seed, and snapshot fixture, verifies `ValidationReportV1`, exercises
 legacy dual-read, runs a two-project connector matrix, and verifies targeted
 negative cases for the error codes above.
 
-The companion Jaffle harness at `../semantic-rails-dbt-jaffle` is a broader
-real-data smoke test:
-
-```shell
-cd ../semantic-rails-dbt-jaffle
-./scripts/verify_semantic_rails_contracts.sh
-```
-
 Live adapter smoke tests are available when connector credentials are present:
 
 ```shell
@@ -537,8 +535,10 @@ The live harness generates temporary dbt projects under `target/`, installs this
 package locally, runs `dbt deps`, `dbt debug`, a one-row `dbt build`, the
 `semantic_rails_assert_contracts` operation, and a best-effort cleanup macro for
 each selected adapter. It supports Athena, BigQuery, Databricks, MotherDuck,
-Redshift, and Snowflake. Missing credentials are skipped; account-state failures
-remain failures because they are real connector readiness issues.
+Redshift, and Snowflake. Redshift is checked as a dbt target only: the Semantic
+Rails engine has no Redshift adapter. Missing credentials are skipped;
+account-state failures remain failures because they are real connector readiness
+issues.
 
 ## Scope And Limits
 

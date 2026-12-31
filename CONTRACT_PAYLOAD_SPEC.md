@@ -30,7 +30,7 @@ contract_format_version: 1
 semantic: # emitted by Semantic Rails
   producer:
     name: semantic-rails
-    version: 0.2.0
+    version: 0.4.3
   packages: []
 binding: # emitted and enforced by this package
   kind: dbt
@@ -70,6 +70,7 @@ resolves to the same commit.
 
 The installed `semantic-rails` package and engine GitHub Release are the
 authoritative sources for engine-owned schema bytes. The
-`semantic-rails.com/schemas/` locations are public mirrors. Adapter releases
-include their owned schemas, the compatibility manifest, and a provenance
-record tying the tested source archive to the exact engine wheel and commit.
+`semantic-rails.com/schemas/` addresses are canonical identifiers, not download
+links. Adapter releases include their owned schemas, the compatibility manifest,
+and a provenance record tying the tested source archive to the exact engine
+wheel and commit.
